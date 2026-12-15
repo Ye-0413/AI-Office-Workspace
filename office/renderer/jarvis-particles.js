@@ -7,7 +7,8 @@
   precision highp float;
   attribute vec4 samplePoint;
   uniform vec2 viewport;
-  uniform float rest, grid;
+  uniform float rest, grid, dye;
+  uniform vec3 base, light, edge, oldBase, oldLight, oldEdge;
   uniform vec4 variation; // profile blend, amount, emerging, gesture
   uniform vec4 motifA, motifB;
   uniform vec4 workA, workB, helpers;
@@ -16,7 +17,8 @@
   uniform vec4 phase;  // local time, personal phase, common pulse, emphasis
   uniform vec4 change; // old surface, new surface, morph, flight
   uniform vec4 paint;  // opacity, pixel ratio, particle radius, original seed
-  varying float power, heat, glint, crisp;
+  varying float power, crisp;
+  varying vec3 pigment;
   const float TAU = 6.28318530718;
   mat2 rot(float a) {return mat2(cos(a),sin(a),-sin(a),cos(a));}
   vec3 sphere(float u,float v) {
@@ -312,8 +314,8 @@
     float crest=pow(max(0.,cos(v*32.+2.6*sin(TAU*u*3.+t)+t*1.33)),8.);
     float flicker=.78+.22*sin(21.*noise+t*1.24+2.5*v);
     float depth=clamp(.62+.59*p.z,.13,1.);
-    glint=pow(max(0.,cos(v*10.7+2.45*sin(u*TAU+t*.39)+t*.51+id)),4.);
-    heat=clamp(.14+.48*depth+.31*crest+.13*noise,0.,1.);
+    float glint=pow(max(0.,cos(v*10.7+2.45*sin(u*TAU+t*.39)+t*.51+id)),4.);
+    float heat=clamp(.14+.48*depth+.31*crest+.13*noise,0.,1.);
     power=paint.x*(.45+.73*noise)*(.44+.93*depth)*(.7+crest*.65)*flicker;
     power*=mix(1.,.45,haze)*(1.+.6*phase.w+.28*transition+.28*beat);
     // A legible meshed surface for work. The front highlights travel
@@ -334,69 +336,41 @@
       power*=.53+1.12*pow(.5+.5*cos(2.*TAU*u-t*2.1),3.);
       heat=min(1.,heat+.13);
     }
+    // Colour travels in narrow fronts over material coordinates. At the
+    // midpoint some particles still belong to the source while others have
+    // reached the new hue. Repositioning never restarts this wave.
+    pigment=mix(mix(base,edge,glint),light,heat*heat);
+    if(dye<1.){
+      float front=.5+.27*sin(TAU*u+1.5*sin(6.*v)+id)+.17*cos(8.*v-id)+.1*(salt-.5);
+      float begin=.71*front;
+      float arrival=smoothstep(begin,begin+.29,dye);
+      vec3 prior=mix(mix(oldBase,oldEdge,glint),oldLight,heat*heat);
+      pigment=mix(prior,pigment,arrival);
+    }
+    // Preserve the session hue even during an alert. A few bright facets
+    // pair with the immediate, high-contrast status text.
+    if(behavior.x>0.&&salt<.15){
+      pigment=behavior.x>1.5?vec3(1.,.095,.066):vec3(1.,.58,.07);
+      power*=1.55;
+    }
     float activeSize=mix(paint.z,clamp(frame.z*.021,2.7,4.95),detailed);
     float scale=mix(activeSize*(.71+noise*.54+.12*crest),clamp(frame.z*.015,2.35,4.6)*(.87+.32*noise+.12*current),rest);
     gl_PointSize=max(1.6,paint.y*scale*projection);
   }`;
   const fragment = `
   precision mediump float;
-  uniform vec3 base, light, edge;
-  varying float power, heat, glint, crisp;
+  varying float power, crisp;
+  varying vec3 pigment;
   void main() {
     vec2 q=gl_PointCoord*2.-1.;
     float r=dot(q,q);
     float soft=.90*exp(-10.*r)+.142*exp(-3.5*r);
     float point=1.-smoothstep(.105,.47,r);
     float a=power*mix(soft,point,crisp);
-    gl_FragColor=vec4(mix(mix(base,edge,glint),light,heat*heat),min(1.,a));
+    gl_FragColor=vec4(pigment,min(1.,a));
   }`;
-  const schemes = {
-    ice: [[.055,.26,.93],[.84,.96,1]], ember: [[.77,.21,.025],[1,.89,.65]],
-    ink: [[.047,.09,.18],[.17,.25,.38]]
-  };
-  // Work hues share the room's highlights. Only the two attention
-  // states own full warm colours. Light paper uses darker pigments.
-  const hues={code:[.02,.77,.64],think:[.31,.34,1],read:[.12,.67,1],search:[.55,.29,1],
-    run:[.05,.77,.9],test:[.67,.31,.85],build:[.26,.74,.53],stale:[.3,.34,.44]};
-  const edges={code:[.08,.38,1],think:[.75,.19,.91],read:[.03,.94,.68],search:[.15,.63,1],
-    run:[.33,1,.5],test:[.38,.32,1],build:[.09,.63,.95],idle:[.07,.82,.91]};
+  const jarvis=root.OfficeJarvisColors.create().get(null);
   const tint=(a,b,f)=>a.map((c,i)=>c+(b[i]-c)*f);
-  function colors(kind,palette) {
-    const [base,light]=schemes[palette];
-    if(highlights[kind]){
-      if(palette!=='ink')return highlights[kind];
-      return kind==='wait'?[[.44,.23,.02],[.68,.34,.02]]:[[.5,.025,.05],[.72,.08,.06]];
-    }
-    if(!hues[kind])return [base,light];
-    if(palette==='ink')return [tint(base,hues[kind],.25),tint(light,hues[kind],.32)];
-    return [tint(base,hues[kind],palette==='ember' ? .41 : .81),tint(light,hues[kind],.23)];
-  }
-  const highlights = { wait:[[.93,.36,.04],[1,.86,.59]], error:[[.94,.06,.09],[1,.67,.56]] };
-  const swatches={};
-  function swatch(kind,palette){
-    const key=kind+'/'+palette;
-    if(!swatches[key]){
-      const [base,light]=colors(kind,palette);
-      const edge=edges[kind]?tint(base,edges[kind],{ink:.23,ice:.78,ember:.32}[palette]):base;
-      swatches[key]={base,light,edge};
-    }
-    return swatches[key];
-  }
-  function shading(body,palette){
-    const weights=body.work?.pigment,kinds=root.OfficeJarvisMotion.kinds;
-    if(!weights||weights[kinds.indexOf(body.kind)]===1)return swatch(body.kind,palette);
-    const result={base:[0,0,0],light:[0,0,0],edge:[0,0,0]};
-    for(let i=0;i<weights.length;i++){
-      if(weights[i]<=0)continue;
-      const colors=swatch(kinds[i],palette);
-      for(let j=0;j<3;j++){
-        result.base[j]+=weights[i]*colors.base[j];
-        result.light[j]+=weights[i]*colors.light[j];
-        result.edge[j]+=weights[i]*colors.edge[j];
-      }
-    }
-    return result;
-  }
   // Uniform surface grids, with a very small independent jitter for each dot.
   function points(rows) {
     const columns=rows*2, data=new Float32Array(rows*columns*4);
@@ -420,7 +394,7 @@
     gl.linkProgram(program);
     if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
     const location={};
-    for(const name of ['workA','workB','helpers','grid','rest','motifA','motifB','variation','base','edge','light','behavior','origin','destination','phase','change','paint','viewport'])location[name]=gl.getUniformLocation(program,name);
+    for(const name of ['dye','oldBase','oldLight','oldEdge','workA','workB','helpers','grid','rest','motifA','motifB','variation','base','edge','light','behavior','origin','destination','phase','change','paint','viewport'])location[name]=gl.getUniformLocation(program,name);
     const buffers=new Map();
     const attr=gl.getAttribLocation(program,'samplePoint');
     const rowsFor=(radius,child)=>child?(radius>100?25:16)
@@ -470,7 +444,15 @@
           gl.uniform4f(location.workB,weights[4],weights[5],weights[6],q);
           gl.uniform4f(location.helpers,weights[7],weights[8],weights[9],1);
         }else gl.uniform4f(location.helpers,0,0,0,0);
-        const {base,light,edge}=shading(body,palette);
+        const {base,light,edge}=body.color||jarvis;
+        const dye=body.colorMix??1;
+        gl.uniform1f(location.dye,dye);
+        if(dye<1){
+          const prior=body.fromColor||jarvis;
+          gl.uniform3fv(location.oldBase,prior.base);
+          gl.uniform3fv(location.oldLight,prior.light);
+          gl.uniform3fv(location.oldEdge,prior.edge);
+        }
         gl.uniform4f(location.behavior,kind==='error'?2:kind==='wait'?1:0,body.lastGesture||0,body.micro||0,amplitude);
         gl.uniform3fv(location.edge,edge);
         gl.uniform3fv(location.base,base);gl.uniform3fv(location.light,light);
@@ -517,10 +499,12 @@
         const {from:a0,to:a1,blend,amplitude}=root.OfficeJarvisMotion.sample(b.elapsed,b.seed,!!b.child,b.score,b.epoch);
         const tilt=b.seed+time*.19;
         const ca=Math.cos(tilt),sa=Math.sin(tilt);
-        const {base,light}=shading(b,palette);
-        const rgb=tint(base,light,palette==='ink'?.24:.62);
-        ctx.fillStyle='rgb('+rgb.map(c=>Math.round(c*255)).join(',')+')';
+        const color=b.color||jarvis,prior=b.fromColor||jarvis,amount=b.colorMix??1;
+        const rgb=c=>'rgb('+tint(c.base,c.light,.38).map(v=>Math.round(v*255)).join(',')+')';
+        const start=rgb(prior),end=rgb(color);
+        ctx.fillStyle=end;
         for(let i=0;i<coords.length;i+=4) {
+          if(amount<1)ctx.fillStyle=coords[i+3]<amount?end:start;
           const a=coords[i]*Math.PI*2+time*.18, v=coords[i+1]*2-1;
           const wave=(b.work?b.work.shape.reduce((sum,w,i)=>sum+w*Math.sin((i+2)*a+time+v*5),0):Math.sin((form+2)*a+time+v*5)), z=Math.sqrt(1-v*v);
           const ripple=m=>Math.cos(a*m[1]+v*m[0]*.35+time*.69+m[2])+m[3]*Math.sin(a*2-time);

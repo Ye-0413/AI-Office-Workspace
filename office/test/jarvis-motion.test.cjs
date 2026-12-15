@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {sample,work,kinds}=require('../lib/jarvis-motion.js');
+const {sample,work}=require('../lib/jarvis-motion.js');
 const {fingerprint}=require('../lib/jarvis-layout.js');
 for(const helper of [false,true]) {
   test((helper?'helper':'main')+' motion uses distinct geometry throughout half an hour of uninterrupted work',()=>{
@@ -46,39 +46,35 @@ test('a returning identity enters at the current phase without replaying its fir
   assert.deepEqual(returning.from,sample(774,.71).from);
 });
 
-test('rapid tool switches carry shape, velocity, and colour at different refresh rates',()=>{
+test('rapid tool switches carry shape and velocity at different refresh rates',()=>{
   function play(hz){
-    const state=work(1,'code');
+    const state=work(1);
     for(const [form,kind] of [[2,'read'],[1,'code'],[6,'test'],[3,'run'],[1,'code']]){
-      const before=[...state.shape,...state.velocity,...state.pigment,...state.focus];
+      const before=[...state.shape,...state.velocity,...state.focus];
       state.update(form,kind,0,false);
-      assert.deepEqual([...state.shape,...state.velocity,...state.pigment,...state.focus],before);
+      assert.deepEqual([...state.shape,...state.velocity,...state.focus],before);
       for(let i=0;i<hz/5;i++){
         state.update(form,kind,1/hz,false);
-        for(const weights of [state.shape,state.pigment]){
-          assert.ok(weights.every(n=>n>=0&&n<=1));
-          assert.ok(Math.abs(weights.reduce((a,b)=>a+b,0)-1)<.00001);
-        }
+        assert.ok(state.shape.every(n=>n>=0&&n<=1));
+        assert.ok(Math.abs(state.shape.reduce((a,b)=>a+b,0)-1)<.00001);
       }
       assert.ok(state.velocity.some(n=>Math.abs(n)>.1));
     }
-    return [...state.shape,...state.velocity,...state.pigment,...state.focus];
+    return [...state.shape,...state.velocity,...state.focus];
   }
   const reference=play(60);
   for(const hz of [30,50,120])play(hz).forEach((v,i)=>assert.ok(Math.abs(v-reference[i])<.00001));
 });
 test('urgent signals keep the current outline and reduced motion settles immediately',()=>{
-  const state=work(8,'code');
+  const state=work(8);
   state.update(9,'read',.21,false);
   const before=state.shape.slice();
   for(const signal of ['wait','error','stale']){
     state.update(9,signal,.2,false);
     assert.deepEqual(state.shape,before);
-    assert.equal(state.pigment[kinds.indexOf(signal)],1);
   }
   state.update(7,'think',0,true);
   assert.equal(state.shape[7],1);
   assert.ok(state.velocity.every(n=>n===0));
   assert.equal(state.focus[0],0);
-  assert.equal(state.pigment[kinds.indexOf('think')],1);
 });

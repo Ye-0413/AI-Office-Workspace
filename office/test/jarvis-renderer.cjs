@@ -52,7 +52,7 @@ app.whenReady().then(async()=>{
     window.paints=0;let particles;
     Object.defineProperty(window,'OfficeJarvisParticles',{set(value){particles={create(...args){
       const gpu=value.create(...args);return {...gpu,draw(bodies,...rest){
-        ++window.paints;window.flows=bodies.filter(b=>b.child).map(b=>b.child);window.report=bodies.filter(b=>!b.child).map(b=>({id:b.id,form:b.form,step:b.flight,r:b.to.r,leaving:!!b.leaving}));
+        ++window.paints;window.flows=bodies.filter(b=>b.child).map(b=>b.child);window.report=bodies.filter(b=>!b.child).map(b=>({id:b.id,form:b.form,hue:b.color?.id,source:b.fromColor?.id,blend:b.colorMix,step:b.flight,r:b.to.r,leaving:!!b.leaving}));
         window.trail=bodies.find(b=>b.child==='two');
         gpu.draw(bodies,...rest);
       }};
@@ -86,23 +86,34 @@ app.whenReady().then(async()=>{
   await run(`window.sparkFrame=${spark}.toDataURL();void 0`);
   await until(`${spark}.toDataURL()!==window.sparkFrame`);
   await until('report[0].step===1');
-  await run('shiftTime(Date.UTC(2026,11,15,15,59,51))');
+  await run('shiftTime(Date.UTC(2026,11,15,15,59,44))');
   await until('document.getElementById("j-stage").dataset.dream==="clock"');
   await run('shiftTime(Date.UTC(2026,11,15,16,0,3))');
   await until('document.getElementById("j-stage").dataset.dream==="fireworks"');
   const first=task('one'), child=task('two','reading','one'),waiter=task('three','waiting-user');
   send([first]);await until('report[0].id==="one"&&report[0].form===1');
+  const firstHue=await run('report[0].hue');
+  assert.match(firstHue,/^code-/);
+  assert.equal(await run('report[0].source'),'jarvis');
   send([first,child,waiter]);await until(bodyCount(2));await until('report.length===2&&report.every(b=>b.step===1)');
   assert.equal(await run('document.getElementById("j-stage").hasAttribute("data-dream")'),false);
   assert.deepEqual(await run('report.map(b=>b.id)'),['one','three']);
   assert.equal(await run('new Set(report.map(b=>b.r)).size'),1);
   assert.deepEqual(await run('flows'),['two']);
+  const hues=await run('[report[0].hue,report[1].hue,trail.color.id]');
+  assert.equal(new Set(hues).size,3);
+  assert.equal(hues[0],firstHue);
+  assert.equal(await run('trail.fromColor.id'),firstHue);
+  send([waiter,child,{...first,activity:'testing'}]);
+  await until('report[0].form===6');
+  assert.deepEqual(await run('[report[0].hue,report[1].hue,trail.color.id]'),hues);
   await run('window.savedTrail=trail;void 0');
   send([first,waiter]);
   await until('trail&&trail.strength<.94');
   send([first,{...child,activity:'coding'},waiter]);
   await until('trail?.kind==="code"');
   assert.equal(await run('trail.work===savedTrail.work&&trail.elapsed>savedTrail.elapsed'),true);
+  assert.equal(await run('trail.color.id'),hues[2]);
   assert.equal(await run('document.querySelector("#j-stage button")'),null);
   assert.equal(await run('document.querySelector("[data-session-id=one]").dataset.flows'),'1');
   assert.match(await run('document.querySelector("[data-session-id=one] .j-name").textContent'),/Codex01/);
@@ -166,6 +177,8 @@ app.whenReady().then(async()=>{
   send(fourteen,{codexQuota:pools,windowVisibility:{hidden:true}});await wait(200);const stopped=await run('paints');await wait(250);assert.equal(await run('paints'),stopped);
   send(fourteen.map(s=>({...s,status:'idle',activity:'idle'})),{windowVisibility:{hidden:false}});
   await until('report.length===1&&report[0].id===null');
+  assert.equal(await run('report[0].hue'),'jarvis');
+  await until('report[0].blend===1');
   send([]);
   await click('#j-settings');await click('#setting-reducedMotion');await click('#settings-dialog [data-close-dialog]');
   await wait(240);const still=await run('paints');

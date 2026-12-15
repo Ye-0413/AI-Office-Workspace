@@ -19,6 +19,7 @@
     const panel=$('jarvis'), stage=$('j-stage');
     const spark=root.OfficeJarvisSpark.create($('j-spark'));
     const theatre=root.OfficeDreams.theatre();
+    const colors=root.OfficeJarvisColors.create();
     let dreamCanvas, painter, dreaming=false, blocked=false, afterglow=null, urgent=false;
     const listeners=new AbortController();
     const click=(element,handler)=>element.addEventListener('click',handler,{signal:listeners.signal});
@@ -67,7 +68,7 @@
       return {...afterglow,strength:afterglow.strength*ease(afterglow.remaining)};
     }
     function layer(body,flow) {
-      return {...flow,from:body.from,to:body.to,flight:body.flight,opacity:body.opacity*flow.strength,
+      return {...flow,fromColor:body.color,colorMix:flow.strength,from:body.from,to:body.to,flight:body.flight,opacity:body.opacity*flow.strength,
         oldForm:flow.form,morph:1,priorSeed:flow.seed};
     }
     function advanceWork(body,dt) {
@@ -119,6 +120,7 @@
           describeWork(body);
         }
         body.flight=quiet?1:clamp(body.flight+dt/1.65);
+        body.colorMix=quiet?1:clamp(body.colorMix+dt/1.65);
         body.morph=quiet?1:clamp(body.morph+dt/1.44);
         const t=ease(body.flight);
         body.opacity=(body.leaving?1-t:body.newborn ? t : 1)*(body.kind==='stale' ? .5 : 1);
@@ -191,6 +193,7 @@
         name.className='j-name';state.className='j-label';labelNode.append(name,state);
         labels.set(item.id,labelNode);stage.append(labelNode);
       }
+      labelNode.dataset.color=colors.get(item.id).id;
       labelNode.dataset.kind=item.alert?.kind||item.kind;
       labelNode.dataset.flows=String(item.children.length);
       labelNode.style.width=Math.min(slot.width,slot.r*2.32+72)+'px';
@@ -215,6 +218,15 @@
         describeWork(body);
         labelNode.setAttribute('aria-label',[identity(session),item.label,item.children.length?(lang==='en'?'Subagents ':'子任务 ')+item.children.length:'',item.alert?.label,session.title].filter(Boolean).join(' · '));
       }
+    }
+    // In a rapid split followed by a merge, inherit the in-flight colour
+    // rather than jumping to an endpoint that has not been reached yet.
+    function currentColor(source){
+      if(!source)return colors.get(null);
+      if(source.colorMix===1)return source.color;
+      const result={},k=ease(source.colorMix);
+      for(const key of ['base','edge','light'])result[key]=source.color[key].map((v,i)=>mix(source.fromColor[key][i],v,k));
+      return result;
     }
     function sync(){
       if(!renderer||hidden||!resize())return;
@@ -255,11 +267,11 @@
           previousFlows.delete(child.id);
           const turn=Layout.fingerprint(child.id)*Math.PI*2;
           const mode=child.priority>=90?(active?.form??7):['code','build','test'].includes(child.kind)?8:['read','search'].includes(child.kind)?9:7;
-          return {child:child.id,kind:child.kind,form:mode,seed:turn,time:active?.time??turn,
+          return {child:child.id,kind:child.kind,color:colors.get(child.id),form:mode,seed:turn,time:active?.time??turn,
             epoch:active?.epoch??clock,score:active?.score??{},elapsed:active?.elapsed??0,speed:child.priority>=90?0:child.speed,silent:child.priority>=90||child.speed===0,
             rate:active?.rate??child.speed,pulseTime:active?.pulseTime??clock,
             strength:active?.strength??0,emphasis:0,gesture:0,lastGesture:0,gestureMix:0,
-            work:active?.work??Motion.work(mode,child.kind)};
+            work:active?.work??Motion.work(mode)};
         });
         const body={
           urgent:Math.min(3,item.children.filter(c=>c.priority>=90).length),
@@ -268,7 +280,9 @@
           id,kind:item.kind,parentId:item.parentId,seed,item,activity:sessions.get(id)?.activity,
           gestureMix:was?.gestureMix??0,gesture:was?.gesture??0,lastGesture:was?.lastGesture??0,
           word:was?.word??Math.floor(seed*7),nextWord:was?.nextWord??clock+20+seed,
-          work:was?.work??Motion.work(form,source?.kind??item.kind),
+          color:colors.get(id),fromColor:was?.fromColor??currentColor(source),
+          colorMix:was?.colorMix??(source?0:1),
+          work:was?.work??Motion.work(form),
           emphasis:was?.emphasis??1,flows,
           rate:was?.rate??source?.rate??item.speed,pulseTime:was?.pulseTime??clock,
           epoch:was?.epoch??clock,score:was?.score??{},elapsed:was?.elapsed??0,time:was?.time??source?.time??seed,speed:item.priority>=90?0:item.speed,silent:item.speed===0||item.priority>=90,
@@ -289,7 +303,8 @@
         // bodies stream into that surface or back into their observed parent.
         if((returning||b.id===null)&&changes&&b===old[0])continue;
         const target=live.get(b.parentId)||live.values().next().value;
-        departures.push({...b,from:location(b),to:target.to,flight:0,leaving:true});
+        departures.push({...b,from:location(b),to:target.to,flight:0,leaving:true,
+          fromColor:currentColor(b),color:target.color,colorMix:0});
       }
       departures=departures.slice(-capacity);
       invalidate();
@@ -299,6 +314,7 @@
       lang=language;quiet=reducedMotion||settings.lowPower;hidden=obscured;
       const day=root.OfficeDayCycle.at(Date.now());
       const cast=root.OfficeJarvisState.projection(snapshot.sessions,attendance,lang);
+      colors.assign(cast.mains);
       theatre.observe(Date.now(),cast.mains);
       const count=cast.attention;
       root.OfficeJarvisSystem.update(snapshot.systemMetrics,snapshot.now,lang);

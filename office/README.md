@@ -10,6 +10,8 @@
 
 同一会话在编码、阅读、运行和测试间切换时，文字立即更新，粒子沿当前轨迹逐渐转向新的形态。子任务在粒子流淡出前恢复时会沿用原来的轨迹。等待回复和错误提示会立即变色。
 
+Jarvis 待机时为冰蓝色。新会话按首次观察到的任务类型从 56 组配色中选色。同类任务并行时优先选视觉差异大的颜色。分身时新颜色沿粒子逐渐展开，结束时汇入仍在工作的形体，最后回到冰蓝。会话换工具不会换色，等待或错误只点亮少量提示色。颜色只保留在当前应用的内存中，覆盖活跃会话及最近离开的 512 个会话。
+
 光团约每 8.4 秒呼吸一次。待机时间约八成只保留呼吸。浅梦从光团中借出一小部分粒子，演出 7 至 9 秒的短故事，深梦用 16 至 18 秒展现鲸跃、飞鸟或完整的粒子景象。首次浅梦约在 16 至 24 秒后开始，此后两场梦之间通常有 30 至 46 秒的留白。两个独立的随机序列分别遍历 16 个浅梦和 1000 个深梦。每刻短暂显示时钟，整点前 16 秒预告，整点播放约 12 秒的无声烟花。工作中错过的报时不会补播。
 
 梦境调度只在内存中累计当天观察到的工作时长，按香港日期清零。持续编码更容易出现几何图案，阅读和检索会增加海洋、星空出现的机会，多会话协作偏向群鸟和动物。浅梦「白天的回声」用近期活动的色彩顺序演出。统计不包含会话标识或对话内容，退出后清空。真实工作或提醒出现时梦境让位，减少动态和低功耗模式下不播放梦境。
@@ -19,6 +21,8 @@
 Jarvis is the default view in this source build. Each independent main session gets an equal particle form. Subtasks flow around their own parent, with up to three paths shown together. The forms reunite as work ends. Waiting and errors keep a visible text label. The header shows Hong Kong time, system-wide CPU and memory use, and aggregate disk read and write rates. While visible, the app samples local counters every two seconds. Memory excludes file cache. A dash indicates a missing reading or a pending baseline. Hidden windows pause motion. Reduced motion and low power keep the display still.
 
 As a session switches between coding, reading, running and testing, the label updates immediately while the particles keep moving into the new shape. A subtask that returns before its trail fades picks up where it left off. Waiting and error colours appear immediately.
+
+New sessions choose from 56 colours based on their first observed task. Each session keeps its colour across tool changes. The colour spreads over the particles as they separate, then flows back to the remaining session or the ice-blue resting sphere. Active identities and the last 512 departures are retained in memory until the app closes.
 
 Roughly four fifths of idle time is reserved for the breathing sphere. A short dream borrows a small fraction of the dots for 7–9 seconds. Full scenes last 16–18 seconds. Time spent coding, exploring or working in parallel biases the choice of scenes. Only transient daily duration totals and activity colours are used for this selection. They reset at Hong Kong midnight and on exit.
 

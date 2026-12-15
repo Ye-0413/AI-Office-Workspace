@@ -72,10 +72,8 @@
       }
     }
   }
-  const kinds = ['idle','code','think','read','build','search','test','run','wait','error','stale'];
-  function work(form, kind) {
+  function work(form) {
     const shape = channel(10, form);
-    const pigment = channel(kinds.length, kinds.indexOf(kind));
     const focus = channel(1, -1);
     let lastForm = form, remaining = 0;
     function update(next, signal, dt, quiet) {
@@ -84,13 +82,12 @@
       lastForm = next;
       // Urgent evidence has its own text and colour immediately. No change
       // to the previous surface's proportions while the alert is still.
-      advance(pigment, kinds.indexOf(signal), dt, 10, quiet || urgent);
       if (urgent && !quiet) return;
       advance(shape, next, dt, 4.3, quiet);
       advance(focus, remaining > 0 && !quiet ? 0 : -1, dt, remaining > 0 ? 3.35 : 2.2, quiet);
       remaining = quiet ? 0 : Math.max(0, remaining - dt);
     }
-    return {shape:shape.value, velocity:shape.velocity, pigment:pigment.value, focus:focus.value, update};
+    return {shape:shape.value, velocity:shape.velocity, focus:focus.value, update};
   }
-  return Object.freeze({sample,work,kinds:Object.freeze(kinds)});
+  return Object.freeze({sample,work});
 });

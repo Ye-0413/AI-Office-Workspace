@@ -37,7 +37,7 @@ module.exports=function sampleParticles(){
       const form=child?8:1;
       const body={id:'agent',child,from:origin,to:origin,kind:'code',seed:4.405,priorSeed:4.405,
         flight:1,morph:1,form,oldForm:form,score:{},opacity:1,emphasis:0,silent:false,
-        elapsed:6,time:5,work:window.OfficeJarvisMotion.work(form,'code')};
+        elapsed:6,time:5,work:window.OfficeJarvisMotion.work(form)};
       function frame(){
         engine.draw([body],'ice',body.elapsed);
         ctx.clearRect(0,0,20,20);
