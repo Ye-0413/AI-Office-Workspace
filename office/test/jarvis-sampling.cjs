@@ -86,8 +86,37 @@ module.exports=function sampleParticles(){
     if(before.some((v,i)=>v!==after[i]))throw Error('Resting shell changed at a fixed phase');
     return true;
   }
+  // Freeze the render clock. Only the requested day changes. Both ends
+  // must match the present, and no historic pose may affect a working body.
+  function history(){
+    copy.width=copy.height=280;
+    const rest=window.OfficeJarvisRest.create();
+    rest.update({days:730,intensity:.6,samples:[1,30,730].map(day=>({
+      day,code:.55,read:.34,helper:.38,recentCode:.3,recentRead:.6,recentHelper:.47
+    }))});
+    const body={id:null,from:origin,to:origin,kind:'idle',seed:.71,priorSeed:.71,
+      flight:1,morph:1,form:0,oldForm:0,score:{},opacity:1,emphasis:0,silent:false,
+      elapsed:6,time:5,pulseTime:9};
+    function render(t){
+      const pose=rest.frame(8,false,false,t==null?null:{entry:{review:true},t});
+      engine.draw([body],'ice',8,pose);
+      ctx.clearRect(0,0,280,280);
+      ctx.drawImage(canvas,0,0,280,280);
+      return ctx.getImageData(0,0,280,280).data;
+    }
+    const present=render(),first=render(.25);
+    if(!present.some(Boolean)||!first.some(Boolean)||!present.some((v,i)=>v!==first[i]))throw Error('No change on returning to day one');
+    for(const t of [0,1]){
+      const end=render(t);
+      if(present.some((v,i)=>v!==end[i]))throw Error('Discontinuity at retrospective boundary');
+    }
+    body.id='working';body.kind='code';
+    const current=render(),earlier=render(.25);
+    if(!current.some(Boolean)||current.some((v,i)=>v!==earlier[i]))throw Error('Work changed during replay');
+    return true;
+  }
   try{
     engine.resize(280,280,1);
-    return {engine:canvas.dataset.engine,main:sample(null),child:sample('helper'),retargets:retargets(),transformation:transformation()};
+    return {engine:canvas.dataset.engine,main:sample(null),child:sample('helper'),retargets:retargets(),transformation:transformation(),history:history()};
   } finally {engine.destroy();}
 };

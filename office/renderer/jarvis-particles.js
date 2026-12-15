@@ -594,13 +594,50 @@
   }
 
   // Keep an actual animated spatial form on displays with WebGL disabled.
+  // Project the same 17 parallels as the small WebGL view. The fifth slot
+  // selects a tint without constructing a CSS colour for each idle point.
+  function canvasRest(out,{surface:[seam,echo,roll,bend],timing:[t,pitch,delay,depth],turn:[axis,delta,age,lead],gaze:[gx,gy,look]},coords){
+    const {sin,cos,PI}=Math,step=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
+    const tilt=.29+.11*sin(.12*t+.25)+pitch,ct=cos(tilt),st=sin(tilt);
+    const radius=.889+.026*cos(t*2*PI/8.4);
+    for(let j=0,n=0;j<17;j++){
+      const primary=j===8||j===9,trail=primary?seam:j===5||j===6?echo:0;
+      const lat=Math.asin((j-8+((primary?8.5:5.5)-j)*trail)/(17*.522));
+      const dist=Math.abs(j-Math.floor(lead*17)),start=dist?2.72+.12*dist:0;
+      const angle=roll+.07*sin(.14*t)+axis+delta*step((age-start)/1.14);
+      const ca=cos(angle),sa=sin(angle),arc=step(age/.9)*(1-step((age-3)/2.4))*Math.exp(-dist*dist);
+      const shadow=depth*Math.exp(-.05*(j-7.2)**2)*(1-trail);
+      for(let i=0;i<68;i++,n+=5){
+        const noise=coords[(j*68+i)*4+2];
+        const az=2*PI*(i+.5*(j%2)+.095*noise*(1-trail))/68+t*.112+.23*sin(2*lat+.145*t);
+        const v=lat+cos(lat)*(bend*sin(2*az-.17*t+1.32)+.032*cos(3*az-2*lat-.13*t));
+        const a=cos(az)*cos(v),b=sin(v),c=sin(az)*cos(v),y=b*ct-c*st,z=c*ct+b*st;
+        const u=a*ca-y*sa,w=a*sa+y*ca,front=step((z+.56)/1.26);
+        const focus=look*front*step((.27-Math.hypot(u-gx,w-gy))/.26);
+        const r=radius*(1+.024*sin(3*az+3*lat-.19*t)+.02*trail-.028*shadow+.016*arc);
+        const p=r/(1-.115*z*r),glint=(.5+.5*cos(az-1.3-.79*sin((t-(primary?0:delay))*.45)))**10;
+        out[n]=(u+.076*focus*(u-gx))*p;
+        out[n+1]=(w+.076*focus*(w-gy))*p;
+        out[n+2]=1+.32*trail+.12*focus+.23*arc;
+        out[n+3]=Math.min(1,(.25+.63*front+.24*(1-Math.abs(z))**4)*(.87+.23*noise)*(1-.49*shadow)
+          +trail*(.12+.49*front+.55*glint)+.27*focus+.39*arc);
+        out[n+4]=noise<arc?1:noise<trail?(primary?1:2):0;
+      }
+    }
+  }
   function fallback(canvas) {
     const ctx=canvas.getContext('2d');
     const coords=points(27),stream=root.OfficeDreamMorph.create();
-    return {dispose(){},draw(bodies,palette,clock,w,h,ratio) {
+    const home=new Float32Array(17*68*5),tones=[[.47,.74,1],[.93,.98,1],[.22,.94,.96]];
+    const inks=tones.map(c=>'rgb('+c.map(v=>Math.round(255*v)).join(',')+')');
+    return {dispose(){},draw(bodies,palette,clock,w,h,ratio,pose) {
       ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);
+      let projected=false;
       for(const b of bodies){
         const {from,to,flight,time,form}=b;
+        const travel=flight*flight*(3-2*flight);
+        const rest=pose?(b.id===null?travel:b.wasResting?1-travel:0):0;
+        if(rest&&!projected){canvasRest(home,pose,coords);projected=true;}
         const x=from.x+(to.x-from.x)*flight, y=from.y+(to.y-from.y)*flight;
         const radius=from.r+(to.r-from.r)*flight;
         const {from:a0,to:a1,blend,amplitude}=root.OfficeJarvisMotion.sample(b.elapsed,b.seed,!!b.child,b.score,b.epoch);
@@ -611,7 +648,7 @@
         const start=rgb(prior),end=rgb(color);
         ctx.fillStyle=end;
         const story=b.dream?.strength>0?stream.pack(b.dream,coords,w,h,clock):null;
-        const population=story?.count??coords.length/4;
+        const population=story?.count??(rest===1?home.length/5:coords.length/4);
         for(let index=0;index<population;index++) {
           const i=index*4%coords.length;
           if(amount<1)ctx.fillStyle=coords[i+3]<amount?end:start;
@@ -625,6 +662,15 @@
           const dx=b.child?radius*(1+.03*v+.084*deviation)*Math.cos(a):r*z*Math.cos(a);
           const dy=b.child?radius*(.57*Math.sin(a)+.081*deviation):r*(v+.09*wave);
           let px=x+ca*dx-sa*dy,py=y+ca*dy+sa*dx,d=size;
+          let tone;
+          if(rest){
+            const k=index*5%home.length;
+            px+=rest*(x+radius*home[k]-px);py+=rest*(y+radius*home[k+1]-py);
+            d+=rest*(Math.max(1.15,Math.min(2.3,radius*.009))*home[k+2]-d);
+            ctx.globalAlpha=ctx.globalAlpha*(1-rest)+(index*5<home.length?rest*b.opacity*home[k+3]:0);
+            if(coords[i+3]<rest){tone=tones[home[k+4]];ctx.fillStyle=inks[home[k+4]];}
+            else if(amount>=1)ctx.fillStyle=end;
+          }
           if(story){
             const k=b.dream.strength,j=index*root.OfficeDreamMorph.stride,data=story.points;
             const tx=data[j+4]-px,ty=data[j+5]-py,arc=.65*k*(1-k);
@@ -632,7 +678,7 @@
             d+=k*(data[j+6]*.51-d);
             ctx.globalAlpha=Math.min(1,ctx.globalAlpha*data[j+11]*(1-k)+data[j+7]*b.opacity*k);
             const c=coords[i+3]<amount?color:prior;
-            ctx.fillStyle='rgb('+c.base.map((v,n)=>Math.round(255*((v*.62+c.light[n]*.38)*(1-k)+data[j+8+n]*k))).join(',')+')';
+            ctx.fillStyle='rgb('+c.base.map((v,n)=>Math.round(255*((tone?.[n]??(v*.62+c.light[n]*.38))*(1-k)+data[j+8+n]*k))).join(',')+')';
           }
           ctx.fillRect(px,py,d,d);
         }

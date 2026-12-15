@@ -12,7 +12,13 @@
 
 Jarvis 待机时为冰蓝色。新会话按首次观察到的任务类型从 56 组配色中选色。同类任务并行时优先选视觉差异大的颜色。分身时新颜色沿粒子逐渐展开，结束时汇入仍在工作的形体，最后回到冰蓝。会话换工具不会换色，等待或错误只点亮少量提示色。颜色只保留在当前应用的内存中，覆盖活跃会话及最近离开的 512 个会话。
 
-光团约每 8.4 秒呼吸一次。待机时间约八成只保留呼吸。每次入梦，整个光团沿弧线展开，完全化为梦中的形象，演完再重新聚拢。浅梦全程 12 至 15 秒，入梦和归位各占约 2.5 至 3 秒。深梦全程 25 至 29 秒，两端各占约 3.5 至 4 秒。首次入梦约在 20 至 28 秒后开始，此后两场梦之间通常有 50 至 73 秒的留白。16 个浅梦、1000 个主题深梦和 40 场 AI 的梦分别随机轮换。每刻短暂显示时钟，整点前 16 秒预告，整点播放约 12 秒的无声烟花。工作中错过的报时不会补播。
+光团每 8.4 至 10 秒呼吸一次。当天累计的 Agent 工作时长越长，呼吸越慢。呼气时，光团偶尔会凝视刚结束的会话所在的方向，或由一条纬线先行、其余纬线依次跟随，缓缓换轴。每段静息最多一次，约三分之一的静息段只有呼吸。视线方向仅在本次打开期间保留。
+
+长期形态取自本地使用历史中有实际工作时长的香港日期。前 30 个活跃日逐日保留，之后按间隔取样，渲染器最多接收 72 个汇总样本。编码、构建和测试影响亮线倾角，阅读和检索改变曲面起伏，子任务带来一道稍晚跟随的青色弧线。最近 28 个活跃日的习惯会继续改变这些细节。休假不会让形态退回。此计算只使用每日时长和占比，无需记录对话或新增会话标识。
+
+满 7 个活跃日后，首次长梦之后的浅梦时段可以出现「回望」。粒子用 16.8 秒回到第一天，再沿历史轨迹回到今天。此后每隔约 45 至 60 分钟可见时间，等下一个合适的浅梦时段再演出。另有「偏心月蚀」和「错位棱镜」两场光学梦境交替出现。
+
+每次入梦，整个光团沿弧线展开，完全化为梦中的形象，演完再重新聚拢。浅梦全程 12 至 15 秒，入梦和归位各占约 2.5 至 3 秒。深梦全程 25 至 29 秒，两端各占约 3.5 至 4 秒。首次入梦约在 20 至 28 秒后开始，此后两场梦之间通常有 50 至 73 秒的留白。16 个浅梦、1000 个主题深梦和 40 场 AI 的梦分别随机轮换。每刻短暂显示时钟，整点前 16 秒预告，整点播放约 12 秒的无声烟花。工作中错过的报时不会补播。
 
 四个 AI 各自的十场梦按原顺序收录为「文字与留白」「参数与直觉」「星图与旷野」「玻璃与回声」。启动后的首场普通梦境从这 40 场中选出，此后与主题深梦交替。每轮 40 场不重复，每四场各选一组。梦名随形象在待机文字的位置浮现。
 
@@ -25,6 +31,12 @@ Jarvis is the default view in this source build. Each independent main session g
 As a session switches between coding, reading, running and testing, the label updates immediately while the particles keep moving into the new shape. A subtask that returns before its trail fades picks up where it left off. Waiting and error colours appear immediately.
 
 New sessions choose from 56 colours based on their first observed task. Each session keeps its colour across tool changes. The colour spreads over the particles as they separate, then flows back to the remaining session or the ice-blue resting sphere. Active identities and the last 512 departures are retained in memory until the app closes.
+
+Each breath takes 8.4–10 seconds, slowing as observed work accumulates during the day. Once per quiet interval, Jarvis may glance towards the last session or let one latitude lead a gradual change of axis. About a third of intervals have no gesture. The last direction stays in memory until exit.
+
+The resting form uses existing local daily totals for Hong Kong days with observed activity. The renderer receives up to 72 anonymous samples, including each of the first 30 active days. Coding, building and testing shape the angle of a light trace. Reading and searching bend the surface. Subtasks add a delayed turquoise arc. The most recent 28 active days keep shaping these features, and days off do not reset them.
+
+After seven active days, Looking Back can take the next short slot after the opening dream. It rewinds the resting surface to day one and returns to the present in 16.8 seconds. Subsequent replays wait 45–60 minutes of visible time and an available short slot. Two optical dreams, Off-Centre Eclipse and Offset Prism, alternate in occasional short slots.
 
 Roughly four fifths of idle time is reserved for the breathing sphere. The whole sphere unfolds into each dream and gathers back into its resting form. Short dreams last 12–15 seconds and longer ones 25–29 seconds, including several seconds for each transition. The first dream starts after 20–28 seconds, with 50–73 seconds of breathing between ordinary dreams. Time spent coding, exploring or working in parallel biases the choice of scenes. Only transient daily duration totals and activity colours are used for this selection. They reset at Hong Kong midnight and on exit.
 

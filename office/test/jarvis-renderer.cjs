@@ -12,6 +12,7 @@ const errors=[],queries=[];
 const stamp=Date.now();
 const quota=p=>({available:true,observedAt:stamp,windows:[{usedPercent:p,windowMinutes:300,resetAt:stamp+3600000}]});
 let snapshot={mode:'live',now:stamp,sessions:[],connections:[],activityStats:{total:12,roots:8,helpers:4},
+  jarvisHistory:{days:730,samples:[1,30,730].map(day=>({day,code:.6,read:.3,helper:.4})),intensity:.4},
   tokenUsage:{dailyTokens:12400000,weeklyTokens:86200000,available:true},
   codexQuota:quota(28),providerQuotas:{antigravity:quota(17),cursor:quota(32)}};
 const task=(id,activity='coding',parentId)=>({id,sessionId:id,activity,status:'active',provider:'codex',title:'Test '+id,events:[],parentId,lastEventAt:stamp});
@@ -211,6 +212,7 @@ app.whenReady().then(async()=>{
   assert.equal(samples.child,361);
   assert.equal(samples.retargets,7);
   assert.equal(samples.transformation,true);
+  assert.equal(samples.history,true);
   assert.equal(samples.engine,'webgl');
   assert.deepEqual(errors,[]);console.log(JSON.stringify({ok:true,scope:'jarvis',queries,solved,samples,errors}));
 }).catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>{
