@@ -10,13 +10,17 @@
 
 同一会话在编码、阅读、运行和测试间切换时，文字立即更新，粒子沿当前轨迹逐渐转向新的形态。子任务在粒子流淡出前恢复时会沿用原来的轨迹。等待回复和错误提示会立即变色。
 
-光团约每 8.4 秒呼吸一次。待机时会逐渐演出鲸跃、展翅和粒子时钟，再从十个主题的一千段梦境中打乱顺序播放。一段约 16 至 18 秒，两段之间保留 15 至 37 秒的慢呼吸。每到一刻、半点、三刻会短暂显示时钟。整点前 16 秒显示时钟，整点开始约 12 秒无声烟花。若有真实任务、待处理事项或未归属的子任务，梦境会让出画面。工作中错过的报时不会补播。
+光团约每 8.4 秒呼吸一次。待机时间约八成只保留呼吸。浅梦从光团中借出一小部分粒子，演出 7 至 9 秒的短故事，深梦用 16 至 18 秒展现鲸跃、飞鸟或完整的粒子景象。首次浅梦约在 16 至 24 秒后开始，此后两场梦之间通常有 30 至 46 秒的留白。两个独立的随机序列分别遍历 16 个浅梦和 1000 个深梦。每刻短暂显示时钟，整点前 16 秒预告，整点播放约 12 秒的无声烟花。工作中错过的报时不会补播。
+
+梦境调度只在内存中累计当天观察到的工作时长，按香港日期清零。持续编码更容易出现几何图案，阅读和检索会增加海洋、星空出现的机会，多会话协作偏向群鸟和动物。浅梦「白天的回声」用近期活动的色彩顺序演出。统计不包含会话标识或对话内容，退出后清空。真实工作或提醒出现时梦境让位，减少动态和低功耗模式下不播放梦境。
 
 底部从左到右显示 Codex、Cursor 和 Antigravity 的剩余额度。外环对应下方百分比，内环对应另一组已报告的额度。多组数据每 15 秒轮换，减少动态或低功耗模式固定在首组。虚线表示没有可用数据，星号表示报告已过期。日常观察只读取 Codex 本地日志和 CodexBar 提供的本地报告。只有主动使用详情中的查询按钮，才会调用本机已登录的工具查询额度，可能联网。右侧保留活跃数和今日、本周 Token 统计，打开可查看历史。
 
 Jarvis is the default view in this source build. Each independent main session gets an equal particle form. Subtasks flow around their own parent, with up to three paths shown together. The forms reunite as work ends. Waiting and errors keep a visible text label. The header shows Hong Kong time, system-wide CPU and memory use, and aggregate disk read and write rates. While visible, the app samples local counters every two seconds. Memory excludes file cache. A dash indicates a missing reading or a pending baseline. Hidden windows pause motion. Reduced motion and low power keep the display still.
 
 As a session switches between coding, reading, running and testing, the label updates immediately while the particles keep moving into the new shape. A subtask that returns before its trail fades picks up where it left off. Waiting and error colours appear immediately.
+
+Roughly four fifths of idle time is reserved for the breathing sphere. A short dream borrows a small fraction of the dots for 7–9 seconds. Full scenes last 16–18 seconds. Time spent coding, exploring or working in parallel biases the choice of scenes. Only transient daily duration totals and activity colours are used for this selection. They reset at Hong Kong midnight and on exit.
 
 The centered gauges show remaining Codex, Cursor and Antigravity quota. The outer arc matches the percentage below it. Additional reported windows rotate every 15 seconds. Dots mean no report and an asterisk marks a stale report. Passive observation reads local Codex logs and available [CodexBar reports](https://github.com/steipete/CodexBar/blob/main/docs/widgets.md). An explicit check can use [Antigravity CLI](https://antigravity.google/docs/cli/commands/usage/) or [CodexBar CLI](https://github.com/steipete/CodexBar/blob/main/docs/cli.md) and may access the network.
 

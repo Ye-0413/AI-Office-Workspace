@@ -152,7 +152,8 @@ function atlas() {
   const mark = $('mark').getContext('2d');
   const list = $('list');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const duration = Number($('seek').max);
+  const lengthOf = entry => entry.micro ? 8 : ['fireworks','clock'].includes(entry.id) ? 12 : 16;
+  let duration = Number($('seek').max);
   let current = all[0], matches = all, shuffle = false, deck = [];
   let playing = !motion.matches, position = motion.matches ? .51 : .3;
   let width = 1, height = 1, frame = 0, lastFrame = 0, previous = 0;
@@ -211,7 +212,7 @@ function atlas() {
     const s=fading?Math.min(1,(time-fading.start)/1.45):1;
     const blend=s*s*(3-2*s);
     if(fading){
-      const t=Math.min(1,fading.at+(time-fading.start)/16);
+      const t=Math.min(1,fading.at+(time-fading.start)/lengthOf(fading.entry));
       painter.draw(fading.entry,t,.362,'ice',now,width/2,height/2,r,1-blend);
       if(s===1)fading=null;
     }
@@ -220,10 +221,10 @@ function atlas() {
     const ms=Math.round(position*duration);
     $('seek').value=ms;
     $('seek').style.setProperty('--progress',position*100+'%');
-    const seconds = String(Math.floor(ms/1000)).padStart(2,'0')+' / 16 s';
+    const seconds = String(Math.floor(ms/1000)).padStart(2,'0')+' / '+lengthOf(current)+' s';
     if ($('duration').textContent!==seconds){
       $('duration').textContent=seconds;
-      $('seek').setAttribute('aria-valuetext',Math.floor(ms/1000)+' 秒，共 16 秒');
+      $('seek').setAttribute('aria-valuetext',Math.floor(ms/1000)+' 秒，共 '+lengthOf(current)+' 秒');
     }
   }
   function resize(){
@@ -244,6 +245,7 @@ function atlas() {
     fading=playing&&!motion.matches&&position!==progress?{entry:current,at:position,start:time}:null;
     rows.get(current).removeAttribute('aria-current');
     current=entry;
+    $('seek').max=duration=lengthOf(entry)*1000;
     position=progress;
     rows.get(entry).setAttribute('aria-current','true');
     $('category').textContent=[indexes.get(entry),entry.group,entry.chapter].join('  ·  ');

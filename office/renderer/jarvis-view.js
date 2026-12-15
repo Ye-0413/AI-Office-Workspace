@@ -60,8 +60,9 @@
       if(!afterglow||quiet||afterglow.strength<.01||afterglow.t>=1){
         afterglow=null;return null;
       }
-      afterglow.remaining=clamp(afterglow.remaining-dt/(urgent?.34:1.12));
-      afterglow.t=clamp(afterglow.t+dt/16);
+      const fade=(urgent||afterglow.entry.micro) ? .3 : .86;
+      afterglow.remaining=clamp(afterglow.remaining-dt/fade);
+      afterglow.t=clamp(afterglow.t+dt/afterglow.duration);
       if(!afterglow.remaining){afterglow=null;return null;}
       return {...afterglow,strength:afterglow.strength*ease(afterglow.remaining)};
     }
@@ -95,10 +96,10 @@
           painter.resize(width,height,pixelRatio);
           stage.append(dreamCanvas);
         }
-        const {entry,t,seed,strength}=dream;
+        const {entry,t,seed,strength,echo}=dream;
         if(stage.dataset.dream!==entry.id)stage.dataset.dream=entry.id;
-        const r=Math.min(width/3.7,(height-54)/2.16);
-        painter.draw(entry,t,seed,palette,wall,width*.5,height*.5-28,r,strength);
+        const r=entry.micro?Math.min((width-32)/3,(height-56)*.409):Math.min(width/3.7,(height-54)/2.16);
+        painter.draw(entry,t,seed,palette,wall,width*.5,height*.5-28,r,strength,false,echo);
         dreaming=true;
       }else if(dreaming){
         painter.clear();
@@ -121,7 +122,9 @@
         body.morph=quiet?1:clamp(body.morph+dt/1.44);
         const t=ease(body.flight);
         body.opacity=(body.leaving?1-t:body.newborn ? t : 1)*(body.kind==='stale' ? .5 : 1);
-        if(dream&&(body===rest||body.wasResting)&&!urgent)body.opacity*=1-.948*dream.strength;
+        const underDream=dream&&(body===rest||body.wasResting);
+        body.micro=underDream&&dream.entry.micro?dream.strength:0;
+        if(underDream&&!dream.entry.micro&&!urgent)body.opacity*=1-.948*dream.strength;
         if(body.opacity>.001){
           bodies.push(body);
           // A quiet crossfade keeps the field legible even with dozens of
@@ -296,6 +299,7 @@
       lang=language;quiet=reducedMotion||settings.lowPower;hidden=obscured;
       const day=root.OfficeDayCycle.at(Date.now());
       const cast=root.OfficeJarvisState.projection(snapshot.sessions,attendance,lang);
+      theatre.observe(Date.now(),cast.mains);
       const count=cast.attention;
       root.OfficeJarvisSystem.update(snapshot.systemMetrics,snapshot.now,lang);
       changeText($('j-clock'),day.clock);

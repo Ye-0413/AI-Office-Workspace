@@ -12,7 +12,7 @@
   uniform vec4 motifA, motifB;
   uniform vec4 workA, workB, helpers;
   uniform vec3 origin, destination;
-  uniform vec4 behavior; // alert, gesture, gesture age, room amplitude
+  uniform vec4 behavior; // alert, gesture, microdream, room amplitude
   uniform vec4 phase;  // local time, personal phase, common pulse, emphasis
   uniform vec4 change; // old surface, new surface, morph, flight
   uniform vec4 paint;  // opacity, pixel ratio, particle radius, original seed
@@ -325,7 +325,10 @@
       glint=mix(glint,.24+.68*current,rest);
       heat=mix(heat,clamp(.38+.26*current+.31*depth+.12*noise,0.,1.),rest);
       float lightness=(.28+.76*smoothstep(-.48,.62,p.z))*(.6+.31*current+.21*noise);
-      power=mix(power,paint.x*lightness*selected,rest);
+      // A small, stable subset leaves the breathing shell for a sketch.
+      // The rest keep their own phase and never dim or change density.
+      float home=1.-behavior.z*(1.-smoothstep(.09,.13,salt));
+      power=mix(power,paint.x*lightness*selected*home,rest);
     }
     if(change.y>6.5){
       power*=.53+1.12*pow(.5+.5*cos(2.*TAU*u-t*2.1),3.);
@@ -468,7 +471,7 @@
           gl.uniform4f(location.helpers,weights[7],weights[8],weights[9],1);
         }else gl.uniform4f(location.helpers,0,0,0,0);
         const {base,light,edge}=shading(body,palette);
-        gl.uniform4f(location.behavior,kind==='error'?2:kind==='wait'?1:0,body.lastGesture||0,body.emphasis,amplitude);
+        gl.uniform4f(location.behavior,kind==='error'?2:kind==='wait'?1:0,body.lastGesture||0,body.micro||0,amplitude);
         gl.uniform3fv(location.edge,edge);
         gl.uniform3fv(location.base,base);gl.uniform3fv(location.light,light);
         gl.uniform3f(location.origin,from.x,from.y,from.r);

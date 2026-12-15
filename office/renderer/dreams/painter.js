@@ -70,15 +70,15 @@
       ctx.setTransform(scale,0,0,scale,0,0);
     }
     function clear(){ctx.clearRect(0,0,width,height);}
-    function draw(entry,t,seed,palette,now,cx,cy,r,strength=1,overlay=false){
+    function draw(entry,t,seed,palette,now,cx,cy,r,strength=1,overlay=false,echo){
       if(!overlay)clear();
       if(strength<=0)return;
       field=sprites[palette]??=colors[palette].map(sprite);
       centerX=cx;centerY=cy;radius=r;drift=1-strength;turn=t*12+seed*tau;
-      size=Math.max(3.15,Math.min(8,r*.023));
-      opacity=strength*(palette==='ink'?.84:.92);
+      size=entry.micro?Math.max(3.8,Math.min(7,r*.026)):Math.max(3.15,Math.min(8,r*.023));
+      opacity=strength*(entry.micro?1.18:palette==='ink'?.84:.92);
       ctx.globalCompositeOperation=palette==='ink'?'source-over':'lighter';
-      entry.draw(p,t,entry.v,seed,now);
+      entry.draw(p,t,entry.v,seed,now,echo);
     }
     return {draw,clear,resize};
   }
