@@ -13,7 +13,7 @@ app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('force-color-profile', 'srgb');
 const store = createSettings(scratch);
 let settings = store.set({
-  language: 'en', roomDesign: 'legacy', sceneTime: 'morning', sceneWeather: 'off',
+  language: 'en', workspaceView: 'office', roomDesign: 'legacy', sceneTime: 'morning', sceneWeather: 'off',
   idleVisitor: false, reducedMotion: true, agentScale: .65
 });
 const mainId = 'codex:avatar-style-main', helperId = 'codex:avatar-style-helper';

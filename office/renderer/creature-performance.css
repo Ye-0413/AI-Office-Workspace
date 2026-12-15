@@ -11,6 +11,7 @@
 .character-body[data-creature="true"]>img{opacity:0!important;filter:none!important}
 .appearance-pose-preview:not([data-avatar-style="painted"]) img{image-rendering:pixelated}
 .creature-rig :is(.cp-motion,.cp-art,.cp-pose,.cp-gesture,.cp-shell,.cp-part){transform-origin:77.5px 111px;transform-box:view-box}
+.creature-rig .cp-travel{transform-origin:77.5px 115px;transform-box:view-box}
 .creature-performance:not([data-avatar-style="painted"]) .creature-rig .cp-frames[data-ready="false"]{display:none}
 .creature-performance:not([data-avatar-style="painted"]) .creature-rig:has(.cp-frames[data-ready="true"]) :is(.cp-body,.cp-feet){visibility:hidden}
 
@@ -52,11 +53,18 @@
    same name prefix and 600ms cycle as the continuous physical distance clock.
    If the sheet cannot load, the registered pose's toe slices still animate. */
 .creature-performance[data-avatar-style="pixel"][data-walking="true"][data-animate="true"] .cp-emotes image{
-  animation:cp-walk-cels 600ms steps(var(--cp-walk-cels),end) infinite
+  animation:cp-walk-cels 600ms steps(var(--cp-walk-cels),end) infinite paused
 }
 .creature-performance[data-avatar-style="pixel"][data-walking="true"][data-animate="true"] .cp-emotes[data-ready="true"] image{opacity:1}
 .creature-performance[data-avatar-style="pixel"][data-walking="true"][data-animate="true"] .creature-rig:has(.cp-emotes[data-ready="true"]) .cp-gesture{visibility:hidden}
-@keyframes cp-walk-cels{from{transform:translateX(0)}to{transform:translateX(calc(-1 * var(--cp-walk-strip-width)))}}
+/* The authored stance moves a planted toe to the right. Reverse just the
+   order of cels on rightward routes, keeping the original paused clock.
+   Starting one cell in avoids exposing the end of the strip at the seam. */
+.cp-travel[data-stride-facing="right"] .cp-emotes image{
+  --cp-strip-start:calc(var(--cp-walk-cell) - var(--cp-walk-strip-width));
+  --cp-strip-end:var(--cp-walk-cell)
+}
+@keyframes cp-walk-cels{from{transform:translateX(var(--cp-strip-start,0px))}to{transform:translateX(var(--cp-strip-end,calc(-1 * var(--cp-walk-strip-width))))}}
 .visitor[data-walking="true"] .character-body[data-avatar-style="pixel"]{animation:none}
 
 .creature-performance[data-avatar-style="pixel"][data-walking="true"][data-animate="true"] .cp-shell{animation:cp-walk-body 600ms cubic-bezier(.37,0,.63,1) infinite}
@@ -64,9 +72,14 @@
 .creature-performance[data-avatar-style="pixel"][data-creature="glow"][data-walking="true"][data-animate="true"] .cp-shell{animation-name:cp-walk-glow}
 .creature-performance[data-avatar-style="pixel"][data-walking="true"][data-animate="true"] :is(.cp-foot-1,.cp-foot-3){animation:cp-walk-left 600ms cubic-bezier(.37,0,.63,1) infinite}
 .creature-performance[data-avatar-style="pixel"][data-walking="true"][data-animate="true"] :is(.cp-foot-2,.cp-foot-4){animation:cp-walk-right 600ms cubic-bezier(.37,0,.63,1) infinite}
+.creature-performance[data-avatar-style="pixel"][data-walking="true"][data-animate="true"] :is(.cp-shell,.cp-part){animation-play-state:paused}
+/* Once the atlas is available the hidden fallback needs no distance seeks. */
+.creature-performance[data-avatar-style="pixel"][data-walking="true"][data-animate="true"] .creature-rig:has(.cp-emotes[data-ready="true"]) :is(.cp-shell,.cp-part){animation:none}
+.cp-travel[data-stride-facing="left"] .cp-feet{--cp-foot-direction:-1}
+.cp-travel[data-stride-facing="front"] .cp-feet{--cp-foot-direction:0}
 @keyframes cp-walk-body{0%,50%,100%{transform:none}25%{transform:translate(2px,-2px)}75%{transform:translate(-2px,-2px)}}
 @keyframes cp-walk-grounded{0%,50%,100%{transform:none}25%{transform:translateX(2px)}75%{transform:translateX(-2px)}}
 @keyframes cp-walk-glow{0%,50%,100%{transform:translateY(-2px)}25%,75%{transform:translateY(-4px)}}
-@keyframes cp-walk-left{0%,50%,100%{transform:none}25%{transform:translate(2px,-2px)}75%{transform:translateX(-2px)}}
-@keyframes cp-walk-right{0%,50%,100%{transform:none}25%{transform:translateX(-2px)}75%{transform:translate(2px,-2px)}}
+@keyframes cp-walk-left{0%,100%{transform:translateX(calc(-2px * var(--cp-foot-direction,1)))}25%{transform:translateY(-3px)}50%{transform:translateX(calc(2px * var(--cp-foot-direction,1)))}}
+@keyframes cp-walk-right{0%,100%{transform:translateX(calc(2px * var(--cp-foot-direction,1)))}50%{transform:translateX(calc(-2px * var(--cp-foot-direction,1)))}75%{transform:translateY(-3px)}}
 @media(prefers-reduced-motion:reduce){.creature-performance :is(.cp-part,.cp-shell,.cp-pose,.cp-art,.cp-motion,.cp-emotes image){animation:none!important}}

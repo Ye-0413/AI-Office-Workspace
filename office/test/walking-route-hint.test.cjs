@@ -6,7 +6,7 @@ const route=source.slice(source.indexOf('  function walkingRoute('),source.index
 const entry={x:87,y:78},target={x:30,y:78},footprint={left:20,right:20,top:20,bottom:20};
 function harness(){
   let fallbacks=0;const hint=[entry,{x:60,y:78},target],paths=new Map([['actor',hint]]);
-  const context={ENTRY_POINT:entry,uniformScale:1,actorFootprints:new Map([['actor',{...footprint}]]),currentPage:{seats:new Map([['actor',target]]),uniformScale:1,pathsById:paths,routeGeometry:{paths,scale:1,footprints:new Map([['actor',{...footprint}]])}},WalkingLayout:{route:(from,to)=>{fallbacks++;return[from,to];}}};
+  const context={ENTRY_POINT:entry,wallReserved:Scene.CLOCK_RESERVED,uniformScale:1,actorFootprints:new Map([['actor',{...footprint}]]),currentPage:{seats:new Map([['actor',target]]),uniformScale:1,pathsById:paths,routeGeometry:{paths,scale:1,footprints:new Map([['actor',{...footprint}]])}},WalkingLayout:{route:(from,to,options)=>{assert.equal(options.reservedRects,context.wallReserved);fallbacks++;return[from,to];}}};
   // The ordinary-size cast shares the measured and physical footprint map.
   context.physicalFootprints=context.actorFootprints;
   vm.createContext(context);vm.runInContext(route,context);

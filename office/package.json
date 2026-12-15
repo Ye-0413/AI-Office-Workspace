@@ -14,6 +14,8 @@
     "build:mac": "electron-builder --mac dmg zip --arm64 --publish never",
     "build:mac:x64": "electron-builder --mac dmg zip --x64 --publish never",
     "verify:bundle": "node scripts/verify-bundle.cjs",
+    "test:jarvis": "node --test test/jarvis-*.test.cjs test/*quota*.test.cjs",
+    "verify:jarvis": "electron test/jarvis-renderer.cjs",
     "verify:renderer": "electron test/renderer-smoke.cjs",
     "verify:packaged-hook": "node scripts/smoke-packaged-hook.cjs",
     "verify:packaged-flow": "node scripts/verify-packaged-flow.cjs",

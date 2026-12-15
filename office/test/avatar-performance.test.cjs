@@ -49,6 +49,34 @@ test('quiet preferences retain the observed tableau and stop all choreography', 
   }
 });
 
+test('the shared body pose protects the current state before standby or retained status evidence', () => {
+  assert.equal(Model.poseFor(fixture('error'), { standby: true }), 'attention');
+  assert.equal(Model.poseFor(fixture('coding', { attention: true }), { standby: true }), 'idle');
+  assert.equal(Model.poseFor(fixture('error', { closed: true })), 'resting');
+  assert.equal(Model.poseFor(fixture('error'), { departing: true }), 'resting');
+  assert.equal(Model.poseFor(fixture('waiting-tool', { status: 'idle', turnCompletedAt: 20 })), 'idle');
+});
+
+test('the stride brakes before changing direction, stays material-specific and bounds the smallest gait', () => {
+  const owner = {};
+  const sample = (distanceWorld, speedWorld, directionX = 1, bodyScale = 1) =>
+    ({ owner, distanceWorld, speedWorld, directionX, bodyScale });
+  const start = Model.strideFor('folio', sample(0, 0));
+  const cruise = Model.strideFor('folio', sample(0, 240));
+  const launch = Model.strideFor('folio', sample(4, 100), start);
+  const brake = Model.strideFor('folio', sample(4, 100), cruise);
+  assert.equal(brake.phase, launch.phase);
+  assert.match(launch.transform, /rotate\([1-9]/);
+  assert.match(brake.transform, /rotate\(-/);
+  assert.equal(Model.strideFor('folio', sample(5, 0, -1), brake).transform, 'none');
+  assert.equal(Model.strideFor('folio', sample(2, 50), brake), brake, 'late samples cannot rewind the weight transfer');
+  assert.ok(Math.abs(Model.strideFor('folio', sample(96, 240, 1, .1), start).phase - 500) < 1e-8);
+  const variants = ['folio', 'ink', 'moss', 'thread', 'glow'].map(id => Model.strideFor(id, sample(48, 240), start).transform);
+  assert.equal(new Set(variants).size, 5);
+  const depth = directionY => Model.strideFor('folio', { ...sample(48, 240, 0), directionY }, start);
+  assert.notEqual(depth(-1).transform, depth(1).transform);
+});
+
 test('metadata, heartbeats, title edits and ordinary snapshots cannot restart a performance', () => {
   const value = fixture('reading');
   const original = Model.plan(value, { now: 1000 });

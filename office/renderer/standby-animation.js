@@ -9,54 +9,84 @@
   'use strict';
   const NS = 'http://www.w3.org/2000/svg', DURATION = 6000;
   const MATERIALS = Object.freeze(['folio', 'ink', 'moss', 'thread', 'glow']);
-  const PHASES = Object.freeze(['doze', 'doze', 'play']);
+  const PHASES = Object.freeze(['doze', 'doze', 'play', 'doze', 'play', 'doze', 'doze', 'doze', 'play']);
+  const BREATHE = 'cubic-bezier(.37,0,.63,1)', SETTLE = 'cubic-bezier(.22,.76,.28,1)';
+  // The prop and its delayed accent share the two sleep-mark tracks. Keep
+  // all art inside the clipped body, even when the room is scaled down.
   const PROPS = Object.freeze({
-    folio: '<path class="standby-toy" d="M98 88H102V86H108V84H114V88H112V94H108V92H104V94H102V90H98Z" fill="#efd79d" stroke="#856340" stroke-width="2"/>',
-    ink: '<path class="standby-toy" d="M104 86H108V90H112V96H110V98H102V96H100V92H102V90H104Z" fill="#78b6dd" stroke="#263856" stroke-width="2"/>',
-    moss: '<g class="standby-toy"><path d="M106 98V90H102V88H100V84H104V86H108V82H114V86H110V90H108V98Z" fill="#a8bd78" stroke="#5d6d36" stroke-width="2"/><path d="M100 96H112V100H100Z" fill="#a97b55"/></g>',
-    thread: '<g class="standby-toy"><path d="M102 86H110V88H112V96H110V98H102V96H100V90H102Z" fill="#df907a" stroke="#6c4653" stroke-width="2"/><path d="M102 90H106V92H110M102 94H108V96H112" fill="none" stroke="#ffbe98" stroke-width="2"/></g>',
-    glow: '<path class="standby-toy" d="M104 84H108V88H112V94H108V98H104V94H100V88H104Z" fill="#f5d47e" stroke="#9f684b" stroke-width="2"/>'
+    folio: '<path fill="#fff1c5" d="M94 91 113 84 107 102 103 96 99 99 99 94Z"/><path fill="#efa55e" d="M99 94 113 84 103 96 99 99Z"/>',
+    ink: '<path fill="#6cc9ff" d="M104 84Q106 87 110 92Q114 101 104 101Q94 101 98 92Z"/><path stroke="#edffff" d="M100 95 102 92"/>',
+    moss: '<path stroke="#7c4b3d" d="M104 101V91"/><path fill="#a6e176" d="M104 94Q95 94 95 86Q103 86 104 92Q105 83 113 83Q113 93 104 94Z"/><path fill="#f0a061" d="M97 97H111L109 103H99Z"/>',
+    thread: '<circle cx="104" cy="93" r="8" fill="#f67871"/><path fill="none" stroke="#ffe4bd" d="M99 88 110 94M98 92 106 97M101 99 110 90"/>',
+    glow: '<path fill="#ffd154" d="M104 82 107 89 114 92 107 95 104 103 101 95 94 92 101 89Z"/><path stroke="#fffce4" d="M104 89V95M101 92H107"/>'
+  });
+  // Angles and vertical compression are measured around the planted foot.
+  // Each toy has an independent trail after the creature leans towards it.
+  // Toy poses are [x, y, angle], relative to the right hand in rig units.
+  const GESTURES = Object.freeze({
+    folio: { breath: .05, tilt: 2.4, reach: 6, press: .06,
+      toy: [[-3,3,-16],[-8,7,5],[1,-19,-22],[3,-20,-15],[-1,-10,14],[2,-14,-6],[-3,3,-16]] },
+    ink: { breath: .091, tilt: 1.2, reach: 4, press: .12,
+      toy: [[-3,8,0],[-4,10,0],[1,-12,0],[1,-13,0],[2,9,5],[2,1,-3],[-3,8,0]] },
+    moss: { breath: .014, tilt: 2.6, reach: 4.5, press: .016,
+      toy: [[0,7,0],[-2,7,-12],[2,6,23],[2,6,18],[-1,7,-13],[1,7,6],[0,7,0]] },
+    thread: { breath: .06, tilt: 2.7, reach: 7, press: .082,
+      toy: [[-8,10,-40],[-10,9,-60],[5,6,62],[5,10,67],[-7,10,-36],[0,10,20],[-8,10,-40]] },
+    glow: { breath: .035, tilt: 1.9, reach: 3.5, press: .035,
+      toy: [[-2,2,0],[-4,4,-20],[1,-14,46],[2,-15,52],[3,-4,86],[0,-9,100],[-2,2,180]] }
   });
   function seed(value) {
     let hash = 2166136261;
     for (const letter of String(value)) { hash ^= letter.charCodeAt(0); hash = Math.imul(hash, 16777619); }
     return hash >>> 0;
   }
-  function paintedFrames(material, phase) {
-    const play = {
-      folio: [[0, 0], [-2, -4], [2, 0], [0, -2], [0, 0]],
-      ink: [[0, 0], [-2, 0], [0, -4], [2, 0], [0, 0]],
-      moss: [[0, 0], [-2, 0], [0, 0], [2, 0], [0, 0]],
-      thread: [[0, 0], [2, -6], [-2, 0], [2, -4], [0, 0]],
-      glow: [[0, 0], [0, -2], [2, -4], [0, -2], [0, 0]]
+  function choreography(material, phase, painted, variation) {
+    const { breath, tilt, reach, press, toy } = GESTURES[material];
+    const echo = (variation & 1) !== 0;
+    const depth = (.85 + ((variation >>> 4) % 4) * .05) * (painted ? .76 : 1);
+    const pose = (offset, degrees = 0, pressure = 0, easing = BREATHE) => {
+      const squash = pressure * depth;
+      return { offset, transform: 'rotate(' + degrees + 'deg) scale(' + (1 + squash * .46) + ',' + (1 - squash) + ')', easing };
     };
-    const cels = phase === 'doze' ? [[0, 0], [0, -2], [0, 0]] : play[material];
-    return cels.map(([x, y]) => ({ transform: 'translate(' + x + 'px,' + y + 'px)' }));
-  }
-  const BREATH = Object.freeze({ folio: .965, ink: .929, moss: .979, thread: .956, glow: .953 });
-  const PLAY = Object.freeze({
-    folio: ['skewX(-2deg) scale(.985,1.026)', 'skewX(1.6deg) scale(1.017,.976)', 'skewX(-.8deg) scale(.995,1.012)'],
-    ink: ['scale(1.05,.954)', 'skewX(1deg) scale(.96,1.043)', 'scale(1.023,.979)'],
-    moss: ['skewX(-1.5deg) scale(1.006,.991)', 'skewX(1.5deg) scale(.995,1.011)', 'skewX(-.6deg)'],
-    thread: ['skewX(2.2deg) scale(.959,1.049)', 'skewX(-2deg) scale(1.032,.96)', 'skewX(1deg) scale(.979,1.024)'],
-    glow: ['scale(1.019,.98)', 'skewX(1.6deg) scale(.972,1.05)', 'scale(.988,1.016)']
-  });
-  function pixelFrames(material, phase) {
     if (phase === 'doze') {
-      return [
-        { offset: 0, transform: 'none' },
-        { offset: .46, transform: 'scaleY(' + BREATH[material] + ')' },
-        { offset: 1, transform: 'none' }
-      ];
+      const side = (variation & 2) ? tilt : -tilt;
+      const drift = (offset, x, y, opacity) => ({ offset, opacity, transform: 'translate(' + x + 'px,' + y + 'px)' });
+      return {
+        body: [pose(0), pose(.36, side, breath), pose(.44, side, breath),
+          pose(.66, -side * .22, -.01), pose(.82, side * .45, echo ? breath * .5 : 0), pose(1)],
+        accent: [drift(0, -3, 4, 0), drift(.28, 0, 0, 1), drift(.52, 2, -5, .9), drift(.8, 3, -12, 0)],
+        prop: [drift(0, -4, 6, 0), drift(.23, -4, 6, 0), drift(.46, 0, 0, 1), drift(.65, 1, -3, .94), drift(1, 3, -9, 0)]
+      };
     }
-    return ['none', ...PLAY[material], 'none'].map((transform, i) => ({ transform, offset: [0, .28, .52, .69, 1][i] }));
+    const times = [0, .23, .4, .47, .63, .73, .92];
+    // The painted heads are wider than their pixel counterparts. Keep the
+    // toy outside the eyes as the creature bends in for a closer look.
+    const hand = painted ? 5 : 0;
+    const prop = toy.map(([x, y, angle], index) => ({
+      offset: times[index], opacity: index === 0 || index === toy.length - 1 ? 0 : 1,
+      transform: 'translate(' + (x + hand) + 'px,' + y + 'px) rotate(' + angle + 'deg)',
+      easing: index === 1 || index === 4 ? SETTLE : BREATHE
+    }));
+    if (!echo) prop.splice(5, 1);
+    // Hold the accent just above this toy's highest pose. A common height
+    // would cross the plane's nose and float far above the rolling ball.
+    const accentY = toy[2][1] + 5;
+    const flash = (offset, opacity, scale) => ({ offset, opacity, transform: 'translate(' + hand + 'px,' + accentY + 'px) scale(' + scale + ')' });
+    return {
+      body: [pose(0), pose(.21, -reach * .6, press, SETTLE), pose(.32, reach, -press * .56),
+        pose(.42, reach * .78, 0), pose(.55, -reach * .35, press * .45),
+        pose(.68, echo ? reach * .65 : reach * .2, -press * .2), pose(.83, -reach * .14), pose(1)],
+      accent: [flash(0, 0, .7), flash(.28, 0, .72), flash(.38, 1, 1), flash(.52, 0, 1.1),
+        flash(.6, 0, .85), flash(.68, echo ? .85 : 0, 1), flash(.8, 0, 1.1)],
+      prop
+    };
   }
   function create({ actorNode, body, onPhaseChange } = {}) {
     if (!actorNode || !body?.ownerDocument) throw new TypeError('Standby motion needs an observed actor and its body.');
     const document = body.ownerDocument, view = document.defaultView;
     const media = view?.matchMedia?.('(prefers-reduced-motion: reduce)');
-    let destroyed = false, active = false, cycle = 0, generation = 0, shell = null, overlay = null, material = '', painted = false, motions = [], paused = false, boundaryPending = false, input = {};
     const identitySeed = seed(actorNode.dataset.sessionId || actorNode.id || 'standby');
+    let destroyed = false, active = false, cycle = identitySeed % PHASES.length, generation = 0, shell = null, overlay = null, material = '', painted = false, motions = [], paused = false, boundaryPending = false, input = {};
     const attribute = (name, value) => {
       if (actorNode.dataset[name] === value) return;
       actorNode.dataset[name] = value;
@@ -78,13 +108,20 @@
       const nextShell = body.querySelector('.cp-shell'), rig = body.querySelector('.creature-rig');
       const nextMaterial = MATERIALS.includes(actorNode.dataset.bodyDesign) ? actorNode.dataset.bodyDesign
         : MATERIALS.includes(body.querySelector('.creature-performance')?.dataset.creature) ? body.querySelector('.creature-performance').dataset.creature : 'folio';
-      if (!rig || !nextShell) return false;
+      if (!rig || !nextShell) {
+        if (overlay) clear();
+        return false;
+      }
       if (shell === nextShell && material === nextMaterial && overlay?.parentNode === rig) return true;
       clear(); shell = nextShell; material = nextMaterial;
       painted = rig.closest?.('.creature-performance')?.dataset.avatarStyle === 'painted';
       overlay = document.createElementNS(NS, 'g');
       overlay.setAttribute('class', 'standby-decoration'); overlay.setAttribute('aria-hidden', 'true');
-      overlay.innerHTML = '<g class="standby-sleep"><path d="M106 70H112V72H110V74H108V76H114M114 60H122V62H120V64H118V66H116V68H124"/></g><g class="standby-play">' + PROPS[material] + '</g>';
+      overlay.innerHTML = '<g class="standby-sleep">' +
+        '<path class="standby-rest" d="M94 61H105V64L99 70H105V73H94V70L100 64H94Z"/>' +
+        '<path class="standby-play" fill="#ffda74" d="M94 68V63H97V68ZM101 65 104 60 107 62 104 67ZM109 70 113 67 115 70 111 73Z"/></g>' +
+        '<g class="standby-toy"><path class="standby-rest" d="M104 40H114V43L109 48H114V51H104V48L109 43H104Z"/>' +
+        '<g class="standby-play">' + PROPS[material] + '</g></g>';
       rig.append(overlay);
       return true;
     }
@@ -96,27 +133,23 @@
       for (const motion of motions) motion.cancel(); motions = [];
       attribute('standbyMotion', phase);
       overlay.setAttribute('data-phase', phase);
+      // Use the visible cycle ordinal, never wall time. Repeated metadata and
+      // a sleeping window cannot roll a new beat or consume a variation.
+      const variation = seed(identitySeed + '/' + cycle);
+      const duration = DURATION + (phase === 'doze' ? 800 : -400) + ((variation >>> 8) % 17 - 8) * 95;
+      const frames = choreography(material, phase, painted, variation);
       const add = (target, keyframes) => {
         if (!target?.animate) return;
-        const motion = target.animate(keyframes.map(frame => ({ ...frame, easing: painted ? 'steps(2,end)' : 'cubic-bezier(.37,0,.63,1)' })), { duration: DURATION, fill: 'both' });
+        // Avoid interpolating an early fade-out back to the static SVG.
+        if (keyframes.at(-1).offset < 1) keyframes.push({ ...keyframes.at(-1), offset: 1 });
+        const motion = target.animate(keyframes.map(frame => ({ easing: BREATHE, ...frame })), { duration, fill: 'both' });
         motion.finished.catch(() => {});
-        if (initial) motion.currentTime = identitySeed % DURATION;
+        if (initial) motion.currentTime = identitySeed % duration;
         motions.push(motion);
       };
-      add(shell, painted ? paintedFrames(material, phase) : pixelFrames(material, phase));
-      add(overlay.querySelector('.standby-sleep'), [
-        { opacity: 0, transform: 'translate(0,2px)' },
-        { opacity: .8, transform: 'translate(2px,-4px)', offset: .5 },
-        { opacity: 0, transform: 'translate(4px,-8px)' }
-      ]);
-      add(overlay.querySelector('.standby-toy'), phase === 'play'
-        ? [
-          { transform: 'none', opacity: .6 },
-          { transform: material === 'thread' ? 'translateX(-6px)' : 'translateY(-6px)', opacity: 1, offset: .45 },
-          { transform: 'translateY(-2px)', opacity: .9, offset: .65 },
-          { transform: 'none', opacity: .6 }
-        ]
-        : [{ opacity: 0 }, { opacity: 0 }]);
+      add(shell, frames.body);
+      add(overlay.querySelector('.standby-sleep'), frames.accent);
+      add(overlay.querySelector('.standby-toy'), frames.prop);
       const driver = motions[0];
       driver?.finished.then(() => {
         if (destroyed || !active || generation !== owner || quiet()) return;
@@ -140,14 +173,13 @@
       input = { ...value };
       const nextActive = Boolean(input.standby && !input.walking && !input.departing && !input.attention && !input.stale);
       if (!nextActive) { if (active || overlay) clear(); active = false; return; }
-      const entering = !active; active = true;
+      active = true;
       if (!mount()) return;
       if (quiet()) {
         if (motions.length) { generation += 1; for (const motion of motions) motion.cancel(); motions = []; paused = false; }
         attribute('standbyMotion', 'static'); overlay.setAttribute('data-phase', 'doze');
       } else if (!motions.length) {
-        if (entering) cycle = identitySeed % PHASES.length;
-        startCycle(entering);
+        startCycle(true);
       } else syncPause();
     }
     const refresh = () => update(input);

@@ -1,0 +1,63 @@
+/* A 1280 × 720 floor leaves 65 units above the wall and 58 below the
+   lowest dock. Keep the controls in those margins as the room scales. */
+@media (max-width: 1200px), (max-height: 675px) {
+  .office .topbar {
+    height: clamp(38px, min(4.8vw, 8.5vh), 58px);
+    padding-block: 2px;
+  }
+  .office .top-actions { min-height: 34px; padding: 2px 6px; gap: 4px; }
+  .office .top-actions::before, .office .top-actions::after { display: none; }
+  .office .top-actions :is(.icon-button, .language-button, .festival-summary),
+  .office .venue-select { min-height: 26px; height: 26px; padding-block: 2px; }
+  .office .venue-select { max-width: min(20vw, 180px); font-size: 11px; }
+  .office .venue-chooser-label { display: none; }
+  .office .room-status {
+    min-height: 0;
+    height: clamp(35px, min(4.45vw, 7.9vh), 52px);
+    padding: 2px 14px;
+    gap: 10px;
+    font-size: 11px;
+    line-height: 1.22;
+  }
+  .office .room-status-copy { max-width: none; }
+  .office .room-status :is(.attention-jump, .roster-button) {
+    flex: none;
+    min-height: 25px;
+    padding: 3px 8px;
+    white-space: nowrap;
+  }
+  .office .venue-feedback { bottom: clamp(41px, 9vh, 62px); }
+}
+
+/* Borrow space between the feet and the label. The bottom edge and
+   width stay fixed, so resizing the window never invalidates a path. */
+@media (max-width: 1080px), (max-height: 607px) {
+  .office[data-flat="true"] .actor[data-helper] .nameplate {
+    top: 131px;
+    height: 84px;
+    grid-template-rows: 29px 21px 23px;
+    row-gap: 1px;
+    padding: 1px 5px 2px;
+  }
+  .office[data-flat="true"] .actor[data-helper] .actor-title { font-size: 27px; line-height: 28px; }
+  .office[data-flat="true"] .actor[data-helper] .actor-subline { grid-template-rows: 21px 23px; gap: 1px; }
+  .office[data-flat="true"] .actor[data-helper] .actor-provider { font-size: 19px; line-height: 20px; font-weight: 550; color: #445940; }
+  .office[data-flat="true"] .actor[data-helper] .actor-state { font-size: 20px; line-height: 22px; font-weight: 650; color: #543a25; }
+  .office[data-flat="true"] .actor[data-helper][data-has-relation="true"] .nameplate {
+    grid-template-rows: 24px 18px 18px 19px;
+    row-gap: 0;
+    padding-block: 0;
+  }
+  .office[data-flat="true"] .actor[data-has-relation="true"] .actor-title { font-size: 23px; line-height: 24px; }
+  .office[data-flat="true"] .actor[data-has-relation="true"] .actor-relation { font-size: 17px; line-height: 18px; color: #624934; }
+  .office[data-flat="true"] .actor[data-has-relation="true"] .actor-subline { grid-template-rows: 18px 19px; gap: 0; }
+  .office[data-flat="true"] .actor[data-has-relation="true"] .actor-provider { font-size: 17px; line-height: 18px; }
+  .office[data-flat="true"] .actor[data-has-relation="true"] .actor-state { font-size: 18px; line-height: 19px; }
+  .office[data-flat="true"] .actor[data-helper] .nameplate [data-long="true"] { font-size: 15px; }
+  .office[data-flat="true"] .actor[data-attention="true"] .actor-state { color: #793c0d; }
+  .office[data-flat="true"] .actor[data-error="true"] .actor-state { color: #8c3023; }
+  .office .actor .actor-mark { width: 28px; height: 28px; font-size: 20px; top: -13px; right: 12px; }
+  .office .actor .actor-bubble { font-size: 17px; padding: 5px 9px; }
+  .office[data-dense="true"] .floor-sign { visibility: hidden; }
+  .office[data-dense="true"] .venue-control:not(:is(:hover,:focus-visible)) .venue-control-label { opacity: 0; }
+}

@@ -28,13 +28,14 @@ async function until(source, label) {
 }
 
 app.whenReady().then(async () => {
-  const settings = { language: 'zh', idleVisitor: false, reducedMotion: false, lowPower: false };
+  const settings = { workspaceView: 'office', roomDesign: 'legacy', language: 'zh', idleVisitor: false, reducedMotion: false, lowPower: false };
   const snapshot = { mode: 'live', now: Date.now(), connections: [], demo: {}, sessions: [{
     id: 'visitor-native-real-fixture', sessionId: 'visitor-native-real-fixture', provider: 'codex',
     title: 'Native visitor stress fixture', status: 'active', activity: 'coding', activeTools: 1,
     lastEventAt: Date.now(), projectPath: '/fixture/visitor-stress', events: [],
   }] };
   for (const [name, fn] of Object.entries({ snapshot: () => snapshot, settings: () => settings,
+    progression: () => ({ ok: true, keepsakes: [], decorations: [], growth: 0 }),
     'set-settings': patch => Object.assign(settings, patch), displays: () => [],
     mode: () => snapshot, demo: () => snapshot, connect: () => ({ ok: true }) })) {
     ipcMain.handle('office:' + name, (_event, ...args) => fn(...args));
@@ -117,6 +118,30 @@ app.whenReady().then(async () => {
     assert.equal((await evaluate(`stressRead()`)).exists, false);
     await wait(250); assert.equal((await evaluate(`stressRead()`)).exists, false);
   });
+  await check('the visitor brakes at corners and lifts a steaming mug with interruptible native clocks', async () => {
+    await evaluate(`stressCreate(.21);void 0`);
+    const route = await evaluate(`(()=>{
+      const node=stress.layer.querySelector('.visitor'),walk=node.getAnimations()[0];
+      const corners=walk.effect.getKeyframes().slice(0,-1);
+      walk.finish();
+      return {zone:node.dataset.zone,segments:corners.length,eased:corners.every(f=>f.easing.startsWith('cubic-bezier'))};
+    })()`);
+    assert.equal(route.zone, 'bench'); assert.ok(route.segments > 1 && route.eased);
+    await until(`stress.layer.querySelector('.visitor-trinket [data-detail]')?.getAnimations().length===1`,
+      'The coffee stop has an independent steam track');
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('[data-zone-label="bench"]')).visibility`), 'hidden');
+    await evaluate(`window.mugClocks=[...stress.layer.querySelectorAll('.character-body,.visitor-trinket,.visitor-trinket [data-detail]')].flatMap(n=>n.getAnimations());stress.context.hidden=true;stress.controller.tick();void 0`);
+    const held = await evaluate(`mugClocks.map(a=>a.currentTime)`);
+    assert.equal(held.length, 3); await wait(100);
+    assert.deepEqual(await evaluate(`mugClocks.map(a=>a.currentTime)`), held);
+    await evaluate(`stress.context.hidden=false;stress.controller.tick();void 0`);
+    assert.equal(await evaluate(`mugClocks.every(a=>a.playState==='running')`), true);
+    await evaluate(`stress.context.lowPower=true;stress.controller.tick();void 0`);
+    assert.equal(await evaluate(`mugClocks.every(a=>a.playState==='idle')&&!!stress.layer.querySelector('.visitor-trinket svg')`), true);
+    await evaluate(`stress.context.busy=true;stress.controller.tick();void 0`);
+    assert.equal((await evaluate(`stressRead()`)).exists, false);
+    assert.equal(await evaluate(`document.querySelectorAll('[data-visitor-active]').length`), 0);
+  });
   await check('door and window stops keep speech inside the display and greet with a pixel wave', async () => {
     await evaluate(`stressCreate(.71);void(0)`); await wait(100);
     let bounds = await evaluate(`(()=>{const node=stress.layer.querySelector('.visitor'),bubble=node.querySelector('.actor-bubble'),r=bubble.getBoundingClientRect();return{zone:node.dataset.zone,quote:bubble.dataset.quoteId,left:r.left,right:r.right,width:innerWidth};})()`);
@@ -129,6 +154,31 @@ app.whenReady().then(async () => {
     await evaluate(`stressCreate(.51);stress.context.reducedMotion=true;stress.controller.tick();void(0)`); await wait(100);
     bounds = await evaluate(`(()=>{const node=stress.layer.querySelector('.visitor'),r=node.querySelector('.actor-bubble').getBoundingClientRect();return{zone:node.dataset.zone,left:r.left,right:r.right,width:innerWidth};})()`);
     assert.equal(bounds.zone, 'window'); assert.ok(bounds.left >= 0 && bounds.right <= bounds.width, JSON.stringify(bounds));
+  });
+  await check('small-window visitor labels and speech stay clear of the body and props in both languages', async () => {
+    win.setContentSize(800, 450);
+    await until(`innerWidth===800&&innerHeight===450&&document.getElementById('world').getBoundingClientRect().width<=801`, 'The compact viewport did not settle');
+    for (const language of ['zh', 'en']) {
+      for (const random of [.11, .21, .41, .51, .71, .91]) {
+        const bounds = await evaluate(`(()=>{
+          stressCreate(${random});
+          stress.context.language=${JSON.stringify(language)};
+          stress.context.reducedMotion=true;
+          stress.controller.tick();
+          const node=stress.layer.querySelector('.visitor');
+          const rect=selector=>node.querySelector(selector).getBoundingClientRect();
+          const plate=rect('.nameplate'), bubble=rect('.actor-bubble'), body=rect('.character-body');
+          const inside=r=>r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight&&r.height>0;
+          const separate=r=>r.right<=plate.left||r.left>=plate.right||r.bottom<=plate.top||r.top>=plate.bottom;
+          return {zone:node.dataset.zone,inside:inside(plate)&&inside(bubble),
+            clear:[bubble,body,rect('.visitor-trinket')].every(separate),
+            speechClear:node.dataset.speechSide==='below'?bubble.top>body.bottom:bubble.bottom<body.top,
+            titleHeight:rect('.actor-title').height, badge:node.querySelector('.visitor-badge').textContent};
+        })()`);
+        assert.equal(bounds.badge, language === 'en' ? 'VISITOR' : '串门访客');
+        assert.ok(bounds.inside && bounds.clear && bounds.speechClear && bounds.titleHeight >= 12, JSON.stringify(bounds));
+      }
+    }
   });
   await evaluate(`stress.controller.destroy();void(0)`);
   assert.deepEqual(errors, []);

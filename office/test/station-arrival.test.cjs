@@ -468,3 +468,54 @@ test('full-size moving child and actual room controls leave the added library su
   assert.deepEqual([observedActorState(f.actor),observedActorState(peer)],before);
   f.step(700);assert.equal(f.api.state().active[0].phase,'playing');f.step(701);assert.equal(f.api.state().finished,1);assert.equal(f.raf.size,0);f.api.destroy();
 });
+
+test('page, stylus, circuit, tea and orbital responses stay inside one finite station owner',()=>{
+  for(const [venue,zone,parts] of [
+    ['workshop','library',['station-page-turn']],['observatory','library',['station-page-turn']],
+    ['workshop','board',['station-board-pointer']],['observatory','board',['station-board-pointer']],
+    ['workshop','desk',['station-circuit-bead']],['teahouse','desk',['station-tea-drop','station-tea-steam']],
+    ['observatory','desk',['station-orbit-moon']]
+  ]){
+    const f=fixture({venue,zone});assert.equal(f.api.arrive(f.event()),true);
+    const cue=f.layer.children[0];
+    const tracks=parts.map(name=>{
+      const part=cue.querySelectorAll('.'+name)[0];
+      const motion=part.animations[0];
+      assert.equal(motion.options.duration,1400);
+      assert.equal(motion.options.iterations,undefined);
+      assert.ok(motion.frames.every((p,i,all)=>!i||all[i-1].offset<p.offset));
+      return motion.frames;
+    });
+    const [frames,steam]=tracks;
+    if(zone==='library')assert.match(frames.find(frame=>frame.offset===.65).transform,/scale\(-1,1\)/);
+    if(zone==='desk'&&venue==='workshop'){
+      const coords=Array.from(frames,frame=>/translate\(([-\d]+)px,([-\d]+)px\)/.exec(frame.transform).slice(1).map(Number));
+      assert.deepEqual(coords,[[-24,0],[-12,0],[-12,-6],[1,-6],[1,7],[17,7],[17,-2],[28,-2]]);
+    }
+    if(steam)assert.ok(steam.find(frame=>frame.opacity===1).offset>frames.find(frame=>frame.opacity===1).offset);
+    if(zone==='desk'&&venue==='observatory'){
+      for(const frame of frames){
+        const [x,y]=/translate\(([-\d.]+)px,([-\d.]+)px\)/.exec(frame.transform).slice(1).map(Number);
+        assert.ok(Math.abs((x/30)**2+((y+3)/13)**2-1)<.002,'moon follows the tilted rail');
+      }
+    }
+    assert.equal(f.raf.size,1);
+    f.step(1401);
+    assert.equal(f.layer.children.length,0);
+    assert.equal(f.raf.size,0);
+    f.api.destroy();
+  }
+});
+
+test('a different room sharing venue, artwork and station coordinates cannot inherit a prior arrival',()=>{
+  for(const change of [{room:{id:'south'}},{roomKey:'other-project'}]){
+    const f=fixture();f.settings.room={id:'north'};f.settings.roomKey='all';
+    assert.equal(f.api.arrive(f.event()),true);
+    f.settings.room={id:'north'};f.step(200);
+    assert.equal(f.layer.children.length,1);
+    Object.assign(f.settings,change);f.api.update();
+    assert.equal(f.layer.children.length,0);assert.equal(f.raf.size,0);
+    assert.equal(f.api.state().active.length,0);
+    f.api.destroy();
+  }
+});

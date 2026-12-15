@@ -6,6 +6,7 @@
   const COPY = {
     zh: {
       choose: '场景', chooseLabel: '切换工作场景', hint: '选择场景；Tab 可探索场景机关',
+      layoutError: '房间布局暂时无法切换，请重新选择房间。',
       loadError: '场景背景暂未加载，机关仍可使用。',
       blueprint: ['蓝图已铺开，藏着下一项小发明。', '蓝图收好，灵感留在这里。'],
       circuit: ['线路接通，光点沿着铜线传递。', '线路休息，开关仍在这里。'],
@@ -22,6 +23,7 @@
     },
     en: {
       choose: 'Scene', chooseLabel: 'Choose a workspace scene', hint: 'Choose a scene; use Tab to explore its objects',
+      layoutError: 'The room layout could not change. Please select the room again.',
       loadError: 'The room picture could not load. Its objects are still available.',
       blueprint: ['The blueprint unfolds with room for a little invention.', 'Blueprint rolled away. The idea stays here.'],
       circuit: ['Circuit on. Little signals travel along the copper trace.', 'Circuit resting. The switch is still here.'],
@@ -241,21 +243,29 @@
       try{image.src=path;if(typeof image.decode==='function')await image.decode();else await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;});return image.naturalWidth>0;}
       catch(_){return false;}finally{pendingImages.delete(image);}
     }
+    let deferredImage=null;
     async function paint(venue,instant){
       if(!originalArt)return;
       const art=artworkFor(venue),generation=++artGeneration,path=art.background;
+      const decoded=deferredImage?.dataset.artworkKey===art.key?deferredImage:null;
+      deferredImage=null;
       requestedArtwork=art.key;
+      if(['loadError','layoutError'].includes(lastFeedback?.key)){lastFeedback=null;feedback.textContent='';}
       if(paintedArtwork===art.key&&!surfaces.size){originalArt.alt=describeArt(art);stage.dataset.artState='ready';chooser.dataset.artState='ready';select.setAttribute('aria-busy','false');return;}
       stage.dataset.artState='loading';chooser.dataset.artState='loading';select.setAttribute('aria-busy','true');
-      const incoming=node('img','venue-art-buffer');incoming.alt='';incoming.draggable=false;incoming.setAttribute('aria-hidden','true');incoming.dataset.venue=venue.id;incoming.dataset.artworkKey=art.key;
-      if(!await loadImage(incoming,path)){if(!destroyed&&generation===artGeneration){stage.dataset.artState='error';chooser.dataset.artState='error';select.setAttribute('aria-busy','false');say('loadError');}return;}
+      const incoming=decoded||node('img','venue-art-buffer');incoming.alt='';incoming.draggable=false;incoming.setAttribute('aria-hidden','true');incoming.dataset.venue=venue.id;incoming.dataset.artworkKey=art.key;
+      if(!decoded&&!await loadImage(incoming,path)){if(!destroyed&&generation===artGeneration){stage.dataset.artState='error';chooser.dataset.artState='error';select.setAttribute('aria-busy','false');say('loadError');}return;}
       if(destroyed||generation!==artGeneration)return;
       const layoutChange=Boolean(art.layout||office.dataset.roomDesign);
       // The image is decoded before the floor changes. A finite physical
       // owner may defer the swap; the regular artwork check retries later.
       try{
-        if(onCommitArtwork?.(art)===false){requestedArtwork=paintedArtwork;stage.dataset.artState='pending';chooser.dataset.artState='pending';select.setAttribute('aria-busy','false');return;}
-      }catch(_){requestedArtwork=paintedArtwork;stage.dataset.artState='error';chooser.dataset.artState='error';select.setAttribute('aria-busy','false');say('loadError');return;}
+        if(onCommitArtwork?.(art)===false){deferredImage=incoming;stage.dataset.artState='pending';chooser.dataset.artState='pending';select.setAttribute('aria-busy','false');return;}
+      }catch(error){
+        console.error('Room layout failed',error);
+        stage.dataset.artState='error';chooser.dataset.artState='error';
+        select.setAttribute('aria-busy','false');say('layoutError');return;
+      }
       if(layoutChange)instant=true;
       // Reuse the exact picture, including its current alpha on re-entry.
       // An already outgoing picture keeps its original finite fade deadline;
@@ -347,10 +357,10 @@
         state={...state,...getState(),now};
         updateDailyChoiceLabel();
         const venue=model.getVenue(state.venue);
-        if(requestedArtwork!==artworkFor(venue).key)paint(venue,quiet());
+        if(deferredImage||requestedArtwork!==artworkFor(venue).key)paint(venue,quiet());
       },
       destroy(){
-        if(destroyed)return;destroyed=true;artGeneration++;
+        if(destroyed)return;destroyed=true;artGeneration++;deferredImage=null;
         for(const record of records.values())stop(record);
         cancelArt();for(const animation of animations)animation.cancel();animations.clear();discardSurfaces();
         for(const image of pendingImages){image.onload=null;image.onerror=null;image.removeAttribute('src');}pendingImages.clear();

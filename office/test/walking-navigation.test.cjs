@@ -61,6 +61,31 @@ test('fit transitions, first entry and uncertain evidence never replace an admit
   assert.deepEqual(stale.position,{x:20,y:44});assert.deepEqual(entering.position,{x:20,y:44});
 });
 
+test('a returning resident releases a newcomer from its obsolete queued destination before admission',()=>{
+  const h=harness(),old={x:72.62109375,y:63.81},next={x:59.3515625,y:61};
+  const entrance={x:50,y:72.06944};
+  const newcomer=h.actor('newcomer',{entryPending:true,stagedEntry:true,position:entrance,
+    navigation:{kind:'entry',target:old},target:old});
+  let cancellations=0;
+  h.context.cancelAction=actor=>{
+    assert.equal(actor,newcomer);
+    cancellations++;actor.stagedEntry=false;actor.navigation=null;
+  };
+  h.request(newcomer,{...old});
+  assert.equal(cancellations,0,'unchanged observations keep their queued entry');
+  h.request(newcomer,next);
+  assert.equal(cancellations,1);
+  assert.equal(newcomer.target,next);
+  assert.equal(newcomer.entryPending,true);
+  assert.equal(newcomer.stagedEntry,false,'the real admission pump must request the new dock');
+  assert.equal(newcomer.position,entrance);
+  assert.equal(h.moves.length,0,'an unadmitted body never takes an ordinary station route');
+  h.request(newcomer,next);assert.equal(cancellations,1);
+  const walking=h.actor('admitted',{navigation:{kind:'entry',target:old},motion:{}});
+  h.request(walking,next);
+  assert.equal(walking.navigation.target,old,'a visible walker owns its real leg through completion');
+});
+
 test('subpixel station differences still take a genuine route so the exact fit endpoint can complete',()=>{
   const h=harness(),actor=h.actor(),seat={x:20.01203461,y:44,zone:'library'};
   h.request(actor,seat);assert.ok(actor.pendingStation,'the physical endpoint is not the desired subpixel target');

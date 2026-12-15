@@ -69,3 +69,45 @@ for(const quiet of ['hidden','reducedMotion','lowPower'])test('play is silent wh
   const toy=f.office.children.find(child=>child.className==='companion-toy');assert.equal(toy.animations.length,0);
   f.play.destroy();
 });
+
+test('petting and tossing yield to real attention, stale observations and family movement',()=>{
+  const f=fixture();
+  const blocked=[{session:{attention:true}},{session:{activity:'error'}},{session:{activity:'waiting-user'}},
+    {session:{status:'waiting'}},{session:{status:'stale'}},{session:{closed:true}},{session:{disconnected:true}},
+    {clonePhase:'splitting'},{clonePhase:'returning'},{clonePhase:'absorbing'},{stagedEntry:true},
+    {holdingFamily:true},{retireRequested:true},{completing:true}];
+  blocked.forEach((extra,i)=>{
+    const actor=f.add('actor-'+i,extra);
+    assert.equal(f.play.pet(actor),false);assert.equal(f.play.glance(actor,0),false);
+  });
+  assert.equal(f.play.toss(),0);assert.deepEqual(f.cues,[]);
+  const actor=f.actors.get('actor-0');actor.session.attention=false;
+  assert.equal(f.play.pet(actor),true,'blocked play does not consume the gap');
+  f.play.destroy();
+});
+
+test('quiet tosses and strokes are discarded without consuming the next real gesture',()=>{
+  const f=fixture({lowPower:true}),a=f.add('codex:one');
+  for(const x of [300,310,300,310,300])f.pointer('pointermove',a.button,{clientX:x});
+  f.play.toss();
+  f.state.lowPower=false;
+  f.pointer('pointermove',a.button,{clientX:310});
+  assert.deepEqual(f.cues,[]);
+  assert.equal(f.play.toss(),1);
+  const {frames,timing}=f.play.toy.animations[0];
+  assert.ok(frames.length>=7);
+  assert.equal(frames.at(-1).transform,'none');
+  assert.ok(timing.duration<1500);assert.equal(timing.iterations,undefined);
+  f.play.destroy();
+});
+
+test('a replacement actor with the same real id does not inherit another body’s stroke or glance history',()=>{
+  const f=fixture(),a=f.add('codex:one');
+  assert.equal(f.play.glance(a,0),true);
+  for(const x of [300,310,300,310])f.pointer('pointermove',a.button,{clientX:x});
+  const replacement=f.add(a.id);
+  f.pointer('pointermove',replacement.button,{clientX:300});
+  assert.equal(f.play.glance(replacement,0),true);
+  assert.deepEqual(f.cues.map(row=>row[1]),['glance','glance']);
+  f.play.destroy();
+});

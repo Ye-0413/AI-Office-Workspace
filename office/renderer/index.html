@@ -34,6 +34,9 @@
   <link rel="stylesheet" href="pixel-ui.css">
   <link rel="stylesheet" href="pixel-ui-dialogs.css">
   <link rel="stylesheet" href="pixel-ui-motion.css">
+  <link rel="stylesheet" href="compact-room.css">
+  <link rel="stylesheet" href="jarvis.css">
+  <link rel="stylesheet" href="jarvis-panels.css">
   <script defer src="../lib/provider-labels.js"></script>
   <script defer src="../lib/scene-model.js"></script>
   <script defer src="../lib/scene-traffic.js"></script>
@@ -101,10 +104,110 @@
   <script defer src="repertoire-gallery.js"></script>
   <script defer src="appearance-picker.js"></script>
   <script defer src="pixel-ui-motion.js"></script>
+  <script defer src="../lib/jarvis-state.js"></script>
+  <script defer src="../lib/jarvis-layout.js"></script>
+  <script defer src="../lib/jarvis-motion.js"></script>
+  <script defer src="dreams/core.js"></script>
+  <script defer src="dreams/painter.js"></script>
+  <script defer src="dreams/whale.js"></script>
+  <script defer src="dreams/bird.js"></script>
+  <script defer src="dreams/clock.js"></script>
+  <script defer src="dreams/fireworks.js"></script>
+  <script defer src="dreams/sea.js"></script>
+  <script defer src="dreams/flight.js"></script>
+  <script defer src="dreams/flora.js"></script>
+  <script defer src="dreams/space.js"></script>
+  <script defer src="dreams/land.js"></script>
+  <script defer src="dreams/city.js"></script>
+  <script defer src="dreams/math.js"></script>
+  <script defer src="dreams/music.js"></script>
+  <script defer src="dreams/wild.js"></script>
+  <script defer src="dreams/mind.js"></script>
+  <script defer src="jarvis-particles.js"></script>
+  <script defer src="jarvis-stats.js"></script>
+  <script defer src="jarvis-spark.js"></script>
+  <script defer src="jarvis-view.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
-  <main id="office" class="office" aria-label="AI Work Space" data-mode="live" data-quiet="true" data-flat="true">
+  <main id="office" class="office" data-workspace="jarvis" aria-label="AI Work Space" data-mode="live" data-quiet="true" data-flat="true">
+    <section id="jarvis" class="jarvis" aria-label="Jarvis" hidden>
+      <header class="j-header">
+        <div class="j-context">
+          <time id="j-clock"></time>
+          <div class="j-palettes" role="group">
+            <button type="button" data-palette="auto"></button>
+            <button type="button" data-palette="ice"></button><button type="button" data-palette="ember"></button><button type="button" data-palette="ink"></button>
+          </div>
+        </div>
+        <div class="j-wordmark"><canvas id="j-spark" width="120" height="120" aria-hidden="true"></canvas><span>JARVIS</span></div>
+        <nav class="j-controls" aria-label="Jarvis">
+          <button type="button" id="j-language">EN</button>
+          <button type="button" id="j-connections"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-9v14m5-17v20m5-15v10m4-7v4"/></svg></button>
+          <button type="button" id="j-roster"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h13M8 12h13M8 19h13M3 5h.3M3 12h.3M3 19h.3"/></svg></button>
+          <button type="button" id="j-settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h5m4 0h11M2 12h12m4 0h4M2 18h6m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg></button>
+        </nav>
+      </header>
+      <div id="j-stage" class="j-stage"></div>
+      <footer class="j-footer">
+        <div class="j-summary"><button type="button" id="j-count"></button><button type="button" id="j-attention" hidden></button></div>
+        <button type="button" id="j-quotas" aria-haspopup="dialog" aria-controls="j-report">
+          <span id="j-codex" data-available="false">
+            <svg class="j-ring" viewBox="0 0 42 42" aria-hidden="true">
+              <g transform="rotate(-90 21 21)">
+                <circle class="j-track" cx="21" cy="21" r="19" pathLength="100"/>
+                <circle class="j-gauge" cx="21" cy="21" r="19" pathLength="100"/>
+                <circle class="j-track j-inner" cx="21" cy="21" r="15.25" pathLength="100"/>
+                <circle class="j-gauge j-inner" cx="21" cy="21" r="15.25" pathLength="100"/>
+              </g>
+              <g transform="translate(21 21)" stroke="none">
+                <path fill="#647cff" d="M-10 1a6 6 0 0 1 2-5 7 7 0 0 1 12-4 6 6 0 0 1 5 6 6 6 0 0 1-1 9 7 7 0 0 1-9 2 6 6 0 0 1-8-4Z"/>
+                <path stroke="#101939" stroke-linejoin="round" stroke-width="1.85" d="m-5-3 3 3-3 3m5 0h4"/>
+              </g>
+            </svg>
+            <b></b><small></small>
+          </span>
+          <span id="j-cursor" data-available="false">
+            <svg class="j-ring" viewBox="0 0 42 42" aria-hidden="true">
+              <g transform="rotate(-90 21 21)">
+                <circle class="j-track" cx="21" cy="21" r="19" pathLength="100"/>
+                <circle class="j-gauge" cx="21" cy="21" r="19" pathLength="100"/>
+                <circle class="j-track j-inner" cx="21" cy="21" r="15.25" pathLength="100"/>
+                <circle class="j-gauge j-inner" cx="21" cy="21" r="15.25" pathLength="100"/>
+              </g>
+              <g transform="translate(21 21)" stroke="none">
+                <path fill="currentColor" fill-rule="evenodd" d="M0-10 9-5V5L0 10-9 5V-5ZM-8-4 0 8.6 8-4Z"/>
+                <path fill="currentColor" opacity=".42" d="M0 8.6 8-4v8.5Z"/>
+              </g>
+            </svg>
+            <b></b><small></small>
+          </span>
+          <span id="j-antigravity" data-available="false">
+            <svg class="j-ring" viewBox="0 0 42 42" aria-hidden="true">
+              <g transform="rotate(-90 21 21)">
+                <circle class="j-track" cx="21" cy="21" r="19" pathLength="100"/>
+                <circle class="j-gauge" cx="21" cy="21" r="19" pathLength="100"/>
+                <circle class="j-track j-inner" cx="21" cy="21" r="15.25" pathLength="100"/>
+                <circle class="j-gauge j-inner" cx="21" cy="21" r="15.25" pathLength="100"/>
+              </g>
+              <g transform="translate(21 21)" stroke="none">
+                <defs><linearGradient id="j-spectrum" x1="0" x2="1"><stop stop-color="#358aff"/><stop offset=".21" stop-color="#16c8c5"/><stop offset=".4" stop-color="#89d36f"/><stop offset=".55" stop-color="#ffbc43"/><stop offset=".75" stop-color="#ff674e"/><stop offset="1" stop-color="#737bff"/></linearGradient></defs>
+                <path fill="url(#j-spectrum)" d="M-10 8C-6 3-5-9 0-9S6 3 10 8C10 10 9 10 7 8 4 5 2-1 0-1S-4 5-7 8Q-10 11-10 8Z"/>
+              </g>
+            </svg>
+            <b></b><small></small>
+          </span>
+        </button>
+        <button type="button" id="j-usage" aria-haspopup="dialog" aria-controls="usage-history-dialog">
+          <span id="j-active"><span></span><b></b></span><span id="j-today"><span></span><b></b></span><span id="j-week"><span></span><b></b></span>
+        </button>
+      </footer>
+    </section>
+    <dialog id="j-report" aria-labelledby="j-report-title">
+      <header><h2 id="j-report-title"></h2><button type="button" data-close-dialog>×</button></header>
+      <div id="j-report-data"></div>
+      <footer id="j-report-note"></footer>
+    </dialog>
     <div id="world-frame" class="world-frame">
       <div id="world" class="world">
         <img id="room-art" class="room-art" src="../assets/office-room.jpg" alt="迷你办公室，书架、构思白板、构建实验台、代码工位、咖啡休息角和成果架围绕中央通路" draggable="false">
@@ -194,7 +297,7 @@
     <header class="topbar">
       <div class="brand" title="Observe your agent team collaboration in your spare display"><span class="brand-mark" aria-hidden="true"><i></i><i></i></span><span>AI Work Space</span></div>
       <div id="room-switcher" class="room-switcher" hidden><label for="project-select" class="sr-only">项目房间</label><select id="project-select" aria-label="项目房间"></select><button id="all-projects" class="attention-button" type="button" hidden></button><button id="other-attention" class="attention-button" type="button" hidden></button></div>
-      <div class="top-actions"><button id="language-button" class="language-button" type="button" aria-label="切换到 English">EN</button><span class="observation-status"><span class="mode-dot" aria-hidden="true"></span><span>实时观察</span></span><button id="usage-history-button" type="button" class="icon-button" aria-label="使用记录" title="使用记录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7v5h5M4.4 12a8 8 0 1 0 2-6M12 7v5l3 2"/></svg></button><button id="connections-button" type="button" class="icon-button" aria-label="连接 AI 工具" title="连接 AI 工具"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-6 6v4m-6-13v3a6 6 0 0 0 6 6"/></svg><span id="connection-count" class="connection-count">0</span></button><button id="settings-button" type="button" class="icon-button" aria-label="房间偏好与显示器" title="房间偏好与显示器"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/><circle cx="12" cy="12" r="5"/></svg></button></div>
+      <div class="top-actions"><button type="button" id="open-jarvis" title="Jarvis">Jarvis</button><button id="language-button" class="language-button" type="button" aria-label="切换到 English">EN</button><span class="observation-status"><span class="mode-dot" aria-hidden="true"></span><span>实时观察</span></span><button id="usage-history-button" type="button" class="icon-button" aria-label="使用记录" title="使用记录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7v5h5M4.4 12a8 8 0 1 0 2-6M12 7v5l3 2"/></svg></button><button id="connections-button" type="button" class="icon-button" aria-label="连接 AI 工具" title="连接 AI 工具"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-6 6v4m-6-13v3a6 6 0 0 0 6 6"/></svg><span id="connection-count" class="connection-count">0</span></button><button id="settings-button" type="button" class="icon-button" aria-label="房间偏好与显示器" title="房间偏好与显示器"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/><circle cx="12" cy="12" r="5"/></svg></button></div>
     </header>
 
     <div id="error-message" class="error-message" role="alert" hidden><span></span><button id="dismiss-error" type="button" aria-label="关闭错误提示">×</button></div>

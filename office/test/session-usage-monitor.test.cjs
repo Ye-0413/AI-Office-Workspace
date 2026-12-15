@@ -24,7 +24,8 @@ function fixture(t) {
   const create = wrapper => {
     const store = createSessionUsageStore({ dataDir }); stores.push(store);
     assert.equal(store.status().available, true);
-    const monitor = createSessionUsageMonitor({ store: wrapper ? wrapper(store) : store, homeDir }); monitors.push(monitor);
+    const monitor = createSessionUsageMonitor({ store: wrapper ? wrapper(store) : store, homeDir,
+      codexHome: path.join(homeDir, '.codex'), claudeHome: path.join(homeDir, '.claude') }); monitors.push(monitor);
     return { store, monitor };
   };
   t.after(() => { monitors.forEach(m => m.stop()); stores.forEach(s => s.close()); fs.rmSync(homeDir, { recursive: true, force: true }); });

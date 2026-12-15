@@ -46,7 +46,7 @@ function fixture(initial={}){
   vm.runInContext(source,context);
   controller=context.window.OfficeVenueStage.create({office,world,topbar,getState:()=>state,
     onSelectRoom:(id,meta)=>{selections.push({id,...meta});state.roomDesign=id;controller.update(state);},
-    onCommitArtwork:artwork=>{if(!canCommit)return false;commits.push(artwork);office.dataset.roomDesign=artwork.layout?.id;return true;}});
+    onCommitArtwork:artwork=>{if(canCommit==='throw')throw Error('layout');if(!canCommit)return false;commits.push(artwork);office.dataset.roomDesign=artwork.layout?.id;return true;}});
   const query=selector=>office.querySelector(selector);
   return{state,office,world,art,actors,sentinel,controller,pending,commits,selections,images,query,
     allowCommit:value=>{canCommit=value;},failMain:value=>{failMain=value;},
@@ -109,7 +109,21 @@ test('a finite physical owner defers the whole swap and refresh retries the same
   h.update({roomDesign:'orbital-bridge'});await h.decode('orbital-bridge');
   assert.equal(h.phase(),'pending');assert.equal(h.geometry(),'rain-courtyard');assert.equal(h.painted(),'room:rain-courtyard');assert.equal(h.commits.length,before);
   assert.equal(h.world.all().filter(n=>n.className==='venue-art-buffer').length,0);
-  h.allowCommit(true);h.controller.refreshArtwork(h.state.now);await h.decode('orbital-bridge');assert.equal(h.phase(),'ready');assert.equal(h.geometry(),'orbital-bridge');assert.equal(h.painted(),'room:orbital-bridge');
+  h.update({language:'zh'});h.controller.refreshArtwork(h.state.now);await flush();
+  assert.equal(h.pending.length,0);assert.equal(h.phase(),'pending');
+  h.allowCommit(true);h.controller.refreshArtwork(h.state.now);await flush();assert.equal(h.pending.length,0);
+  assert.equal(h.phase(),'ready');assert.equal(h.geometry(),'orbital-bridge');assert.equal(h.painted(),'room:orbital-bridge');
+});
+
+test('a layout exception is distinct from a decode failure and does not loop on refresh',async()=>{
+  const h=fixture();await h.ready();h.allowCommit('throw');
+  h.update({roomDesign:'orbital-bridge'});await h.decode('orbital-bridge');
+  assert.equal(h.phase(),'error');assert.match(h.query('.venue-feedback').textContent,/layout/);
+  h.controller.refreshArtwork(h.state.now);h.update({language:'zh'});await flush();
+  assert.equal(h.pending.length,0);assert.equal(h.geometry(),'rain-courtyard');
+  assert.match(h.query('.venue-feedback').textContent,/布局/);
+  h.allowCommit(true);h.update({roomDesign:'glasshouse'});await h.decode('glasshouse');
+  assert.equal(h.geometry(),'glasshouse');assert.equal(h.query('.venue-feedback').textContent,'');
 });
 
 test('late decodes from superseded rooms cannot change geometry or overwrite the newest painting',async()=>{
@@ -145,8 +159,8 @@ function relocation(){
   const actors=new Map(sessions.map((session,i)=>[session.id,{id:session.id,session,position:{x:20+i*20,y:65},node:{dataset:{},style:{}},image:{},performance:{clock:492.4},workSince:123456,helper:Boolean(session.parentId)}]));
   const room=Rooms.get('orbital-bridge'),seats=new Map(sessions.map((s,i)=>[s.id,{x:40+i*15,y:70,zone:i?'board':'library'}]));
   const fitted={seats,uniformScale:.8,entryPoint:{x:48,y:78},visible:sessions},calls=[],frames=[];
-  const base={},nextScene={},layout={scaleHelperFootprints:Walking.scaleHelperFootprints,layoutFullSizeWalking:cast=>{calls.push(['fit',...cast.map(s=>s.id)]);return fitted;}};
-  const c={activeRoom:Rooms.get('rain-courtyard'),actors,BaseScene:base,BaseWalkingLayout:{forScene:scene=>{assert.equal(scene,nextScene);return layout;}},Scene:base,WalkingLayout:{},traffic:{},settings:{agentScale:1.25},actorFootprints:new Map(),helperScale:1,physicalFootprints:new Map(),CLOCK_RESERVED:[],office:{dataset:{}},destroyed:false,finite:false,returning:false,
+  const base={},nextScene={},layout={scaleHelperFootprints:Walking.scaleHelperFootprints,layoutFullSizeWalking:(cast,options)=>{assert.equal(options.reservedRects,c.wallReserved);calls.push(['fit',...cast.map(s=>s.id)]);return fitted;}};
+  const c={activeRoom:Rooms.get('rain-courtyard'),actors,BaseScene:base,BaseWalkingLayout:{forScene:scene=>{assert.equal(scene,nextScene);return layout;}},Scene:base,WalkingLayout:{},traffic:{},settings:{agentScale:1.25},actorFootprints:new Map(),helperScale:1,physicalFootprints:new Map(),wallReserved:[{left:435,top:60,right:875,bottom:172}],office:{dataset:{}},destroyed:false,finite:false,returning:false,
     hasFiniteClone:()=>c.finite,cloneAwaitingReturn:()=>c.returning,window:{OfficeRoomDesigns:{createScene:(scene,r)=>{assert.equal(scene,base);assert.equal(r,room);return nextScene;}}},
     cancelPhysicalRoutes:()=>calls.push(['cancel-routes']),makeTraffic:()=>({fresh:true}),actorTransform:(p,helper)=>JSON.stringify({p,helper}),updateRoomSigns:()=>calls.push(['signs']),visitor:{tick:()=>calls.push(['visitor'])},render:()=>calls.push(['render']),requestAnimationFrame:fn=>frames.push(fn)};
   vm.createContext(c);vm.runInContext(production('commitRoomArtwork'),c);return{c,room,actors,seats,fitted,calls,frames,commit:()=>c.commitRoomArtwork({layout:room})};
@@ -179,7 +193,7 @@ test('room relocation uses the bounded adaptive capacity and preserves real bodi
   const h=relocation(),target=Rooms.get('halloween'),sessions=Array.from({length:5},(_,i)=>({id:'main-'+i,provider:'codex',status:'active',activity:'coding',turnId:'real-turn-'+i}));
   h.actors.clear();
   for(const session of sessions)h.actors.set(session.id,{id:session.id,session,position:{x:30,y:60},node:{dataset:{},style:{}},image:{},performance:{clock:492.4},workSince:123456,helper:false});
-  Object.assign(h.c,{BaseScene:Scene,BaseWalkingLayout:Walking,window:{OfficeRoomDesigns:Rooms},settings:{agentScale:1.35},actorFootprints:new Map(sessions.map(s=>[s.id,Size.ACTOR_FOOTPRINT.root])),CLOCK_RESERVED:Scene.CLOCK_RESERVED});
+  Object.assign(h.c,{BaseScene:Scene,BaseWalkingLayout:Walking,window:{OfficeRoomDesigns:Rooms},settings:{agentScale:1.35},actorFootprints:new Map(sessions.map(s=>[s.id,Size.ACTOR_FOOTPRINT.root])),wallReserved:Scene.CLOCK_RESERVED});
   const layout=Walking.forScene(Rooms.createScene(Scene,target));
   assert.throws(()=>layout.layoutFullSizeWalking(sessions,{requestedScale:1.35}),error=>error.code==='FIXED_SIZE_CAPACITY','the target room cannot fit this cast at the full manual size');
   const before=[...h.actors.values()].map(actor=>({actor,node:actor.node,performance:actor.performance,session:actor.session,facts:JSON.stringify(actor.session),clock:actor.performance.clock}));
@@ -194,7 +208,7 @@ test('room relocation cannot exceed the one-step capacity floor or discard bodie
   const h=relocation(),target=Rooms.get('halloween'),sessions=Array.from({length:6},(_,i)=>({id:'main-'+i,provider:'codex',status:'active',activity:'coding'}));
   h.actors.clear();
   for(const session of sessions)h.actors.set(session.id,{id:session.id,session,position:{x:30,y:60},node:{dataset:{},style:{}},image:{},performance:{clock:492.4},helper:false});
-  Object.assign(h.c,{BaseScene:Scene,BaseWalkingLayout:Walking,window:{OfficeRoomDesigns:Rooms},settings:{agentScale:1.35},actorFootprints:new Map(sessions.map(s=>[s.id,Size.ACTOR_FOOTPRINT.root])),CLOCK_RESERVED:Scene.CLOCK_RESERVED});
+  Object.assign(h.c,{BaseScene:Scene,BaseWalkingLayout:Walking,window:{OfficeRoomDesigns:Rooms},settings:{agentScale:1.35},actorFootprints:new Map(sessions.map(s=>[s.id,Size.ACTOR_FOOTPRINT.root])),wallReserved:Scene.CLOCK_RESERVED});
   const previous=h.c.activeRoom,before=[...h.actors.values()].map(actor=>({actor,position:{...actor.position}}));
   assert.equal(h.c.commitRoomArtwork({layout:target}),false);assert.equal(h.c.activeRoom,previous);assert.equal(h.c.settings.agentScale,1.35);
   assert.deepEqual(h.calls,[],'a partial adaptive fit cannot commit geometry or mutate body owners');

@@ -265,30 +265,44 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(process.env.MINI_OFFICE_PREVIEW_DIR, 'pixel-expressions.png'),
       (await win.webContents.capturePage(crop)).toPNG());
   }
+  assert.equal(await run(`(async()=>{
+    const events=[{eventId:'parallel',event:'tool-end',outcome:'success',at:350}];
+    for(const item of expressions)item.controller.update({...item.session,attention:true,events},{now:350});
+    await paint();
+    return expressions.every(item=>viewExpression(item).sprite===0&&viewExpression(item).normal===1
+      && !item.controller.cue('tool-success') && !item.controller.cue('rare'));
+  })()`), true, 'an incoming request retires the rare cel and keeps its own body visible through a parallel result');
   const walk = await run(`(async()=>{
     const route={};
     for(const item of expressions)item.controller.update(item.session,{now:400,walking:true});
     await paint();
     for(const item of expressions)item.controller.locomotion({owner:route,distanceWorld:0,speedWorld:320});
-    const frames=[];
-    for(let frame=0;frame<${CLIPS.walk.frames};frame++){
-      const distanceWorld=(frame+.5)/${CLIPS.walk.frames}*192;
-      for(const item of expressions)item.controller.locomotion({owner:route,distanceWorld,speedWorld:320});
+    const frames=[], owners=expressions.map(item=>expressionClocks(item).find(a=>a.animationName==='cp-walk-cels'));
+    for(const directionX of [-1,1])for(let frame=0;frame<${CLIPS.walk.frames};frame++){
+      const bodyScale=directionX===1 ? .75 : 1;
+      const distanceWorld=(directionX===1?192:0)+(frame+.5)/${CLIPS.walk.frames}*192*bodyScale;
+      for(const item of expressions)item.controller.locomotion({owner:route,distanceWorld,speedWorld:320,directionX,bodyScale});
       await paint();
-      frames.push(expressions.map(item=>({ ...viewExpression(item), hiddenFallback:getComputedStyle(item.normal).visibility==='hidden',
-        gaitPaused:expressionClocks(item).some(clock=>clock.animationName==='cp-walk-cels'&&clock.playState==='paused') })));
+      frames.push(expressions.map((item,i)=>({ ...viewExpression(item), hiddenFallback:getComputedStyle(item.normal).visibility==='hidden',
+        gaitClocks:item.body.getAnimations({subtree:true}).filter(clock=>clock.animationName?.startsWith('cp-walk-')).length,
+        gaitPaused:expressionClocks(item).some(clock=>clock===owners[i]&&clock.playState==='paused') })));
     }
     for(const item of expressions){
+      item.controller.locomotion({owner:route,distanceWorld:336,speedWorld:0,directionX:1,bodyScale:.75});
       item.controller.locomotion(null,route);
       item.controller.update(item.session,{now:500});
+      const landing=item.body.querySelector('.cp-travel').getAnimations();
+      if(landing.length!==1||landing[0].effect.getTiming().iterations!==1)throw Error('One finite landing per released route');
     }
     return frames;
   })()`);
   for (const [index, row] of walk.entries()) {
     for (const state of row) {
-      assert.equal(state.cel,index,'192 world units advance one complete authored stride');
+      const expected = index < CLIPS.walk.frames ? index : 2 * CLIPS.walk.frames - 1 - index;
+      assert.equal(state.cel,expected,'full-size and smaller bodies use opposite stance directions on the same clock');
       assert.equal(state.sprite,1);
       assert.equal(state.hiddenFallback,true,'the atlas gait does not double the stationary toes');
+      assert.equal(state.gaitClocks,1,'decoded cels retire the hidden fallback gait clocks');
       assert.equal(state.gaitPaused,true,'route distance, not wall time, advances the gait');
     }
   }

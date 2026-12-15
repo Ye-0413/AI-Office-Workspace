@@ -5,6 +5,65 @@ const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const {createSettings}=require('../lib/settings.cjs');
+test('Jarvis is the default view and both views preserve the saved office on migration and restart', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-settings-workspace-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'settings.json');
+  const defaults = createSettings(dir).get();
+  assert.equal(defaults.workspaceView, 'jarvis');
+  assert.equal(fs.existsSync(file), false);
+  const existing = { language: 'en', reducedMotion: true, roomDesign: 'legacy', avatarStyle: 'painted', wallDisplay: 'weekly' };
+  for (const saved of [existing, { ...existing, workspaceView: 'unknown' }, { ...existing, workspaceView: null }]) {
+    const original = JSON.stringify(saved);
+    fs.writeFileSync(file, original);
+    assert.deepEqual(createSettings(dir).get(), { ...defaults, ...existing });
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
+  }
+  const settings = createSettings(dir);
+  for (const workspaceView of ['office', 'jarvis']) {
+    settings.set({ workspaceView });
+    assert.deepEqual(createSettings(dir).get(), { ...defaults, ...existing, workspaceView });
+  }
+  const persisted = fs.readFileSync(file, 'utf8');
+  for (const workspaceView of ['', 'Jarvis', 'legacy', null, true, 1, {}, ['office']]) {
+    assert.throws(() => settings.set({ workspaceView, language: 'zh' }), /workspace view/);
+    assert.deepEqual(settings.get(), { ...defaults, ...existing });
+    assert.equal(fs.readFileSync(file, 'utf8'), persisted);
+  }
+});
+
+test('the Jarvis palette follows time by default and survives workspace changes independently', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-settings-jarvis-palette-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'settings.json');
+  assert.equal(createSettings(dir).get().jarvisPalette, 'auto');
+  const preferences = { workspaceView: 'office', language: 'en', reducedMotion: true, avatarStyle: 'painted' };
+  for (const saved of [preferences, { ...preferences, jarvisPalette: 'unrecognized' }]) {
+    const original = JSON.stringify(saved);
+    fs.writeFileSync(file, original);
+    const restored = createSettings(dir).get();
+    assert.equal(restored.jarvisPalette, 'auto');
+    for (const [key, value] of Object.entries(preferences)) assert.equal(restored[key], value);
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
+  }
+  const settings = createSettings(dir);
+  for (const jarvisPalette of ['auto', 'ember', 'ice', 'ink']) {
+    settings.set({ jarvisPalette });
+    assert.equal(settings.get().workspaceView, 'office');
+    settings.set({ workspaceView: 'jarvis' });
+    assert.equal(createSettings(dir).get().jarvisPalette, jarvisPalette);
+    settings.set({ workspaceView: 'office' });
+    assert.equal(createSettings(dir).get().jarvisPalette, jarvisPalette);
+  }
+  const persisted = fs.readFileSync(file, 'utf8');
+  for (const jarvisPalette of ['', 'Ice', 'pixel', null, true, 1, {}, ['ember']]) {
+    assert.throws(() => settings.set({ jarvisPalette, workspaceView: 'jarvis' }), /palette/);
+    assert.equal(settings.get().jarvisPalette, 'ink');
+    assert.equal(settings.get().workspaceView, 'office');
+    assert.equal(fs.readFileSync(file, 'utf8'), persisted);
+  }
+});
+
 test('workshop creature preferences persist and reject unrecognized presentation values', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-settings-appearance-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

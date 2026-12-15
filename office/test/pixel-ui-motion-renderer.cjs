@@ -10,7 +10,7 @@ const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'office-pixel-ui-'));
 app.setPath('userData', path.join(scratch, 'profile'));
 app.disableHardwareAcceleration();
 const settings = createSettings(scratch);
-settings.set({ avatarStyle: 'pixel', language: 'en', roomDesign: 'legacy', sceneTime: 'morning',
+settings.set({ avatarStyle: 'pixel', language: 'en', workspaceView: 'office', roomDesign: 'legacy', sceneTime: 'morning',
   sceneTheme: 'spring', sceneWeather: 'off', idleVisitor: false, reducedMotion: true });
 let win;
 const errors = [], checks = [];

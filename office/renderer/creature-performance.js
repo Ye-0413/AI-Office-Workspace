@@ -42,28 +42,16 @@
       celebrate: [[0, -6], [0, -2], [0, -8], [0, -4]], sulk: [[0, 2], [0, 4], [0, 4]], stretch: [[0, -4], [0, -8], [0, -8], [0, -4]] }
   });
   const CUE_DURATION = Object.freeze({ glance: 480, startle: 420, greet: 620, attention: 680, success: 560, celebrate: 640, sulk: 700, stretch: 700 });
+  // Compression at contact and time to settle, in milliseconds.
+  const LANDING = Object.freeze({ folio: [.055, 280], ink: [.095, 340], moss: [.032, 320], thread: [.075, 250], glow: [.023, 360] });
   const REACTIONS = new Set(['celebrate', 'sulk', 'stretch']);
   const CLONE_CUES = new Set(Emotes?.CLONE_CLIPS || ['split', 'absorb', 'condense', 'dissolve']);
   let serial = 0;
-  function poseFor(session = {}, options = {}) {
-    if (session.disconnected || session.status === 'stale' || options.stale) return 'resting';
-    if (options.walking || options.reaction) return 'idle';
-    if (options.standby) return options.standbyPhase === 'play' ? 'idle' : 'resting';
-    if (session.activity === 'error') return 'attention';
-    if (session.attention === true || ['waiting-user','waiting-tool'].includes(session.activity)) return 'idle';
-    const inactive = session.closed || session.status === 'closed' || session.status === 'idle' || session.activity === 'idle';
-    if (inactive && Number.isFinite(session.turnCompletedAt) && session.turnCompletedAt > 0) return 'completed';
-    if (session.closed || session.status === 'closed' || options.departing) return 'resting';
-    if (session.status === 'idle' || session.activity === 'idle') return 'resting';
-    if (['reading', 'searching', 'planning'].includes(session.activity)) return 'thinking';
-    if (['coding', 'designing', 'testing', 'building', 'running'].includes(session.activity)) return 'working';
-    return 'idle';
-  }
+  const poseFor = Model?.poseFor;
   function vectorPreview(options) { return options.preview === true && (options.legacyRepertoire === true || Number.isInteger(options.repertoireIndex)); }
-  function sourcePoseFor(session = {}, options = {}, creature) {
-    const pose = poseFor(session, options);
+  function sourcePoseFor(session = {}, options = {}, creature, pose = poseFor(session, options)) {
     if (vectorPreview(options)) {
-      if (creature === 'moss' && session.activity === 'error') return 0;
+      if (creature === 'moss' && pose === 'attention') return 0;
       if (pose === 'working' || pose === 'thinking' && session.activity !== 'planning') return 0;
     }
     return POSES.indexOf(pose);
@@ -87,7 +75,8 @@
     const source = element('image', { id: id + '-source', x: LEFT, y: TOP, width: CELL * 3, height: CELL * 2, preserveAspectRatio: 'none' }, defs);
     const cellClip = element('clipPath', { id: id + '-cell' }, defs);
     const cellRect = element('rect', { x: LEFT, y: TOP, width: CELL, height: CELL }, cellClip);
-    const motion = element('g', { class: 'cp-motion' }, svg), art = element('g', { class: 'cp-art' }, motion);
+    const travel = element('g', { class: 'cp-travel' }, svg);
+    const motion = element('g', { class: 'cp-motion' }, travel), art = element('g', { class: 'cp-art' }, motion);
     // .cp-pose performs the observed state family with the whole body about
     // its feet; .cp-gesture stays the repertoire's own body track.
     const poseGroup = element('g', { class: 'cp-pose' }, art), gesture = element('g', { class: 'cp-gesture' }, poseGroup);
@@ -116,11 +105,12 @@
     const paused = new Map(), cues = new Set(), retiredRoutes = new WeakSet();
     let destroyed = false, identity = '', lease = null, last = null, inherited = {}, currentDesign = null;
     let hidden = false, quiet = false, waiting = false, activityAnimate = false, observedActivity = '', pose = '', frameKey = '', gait = null;
-    let activityElapsed = 0;
+    let activityElapsed = 0, priority = Model.priorityFor(session);
     let health = 'pending', bitmapHealth = image?.complete && image.naturalWidth > 0 ? 'healthy' : 'pending';
     let failedAt = 0, lastRetry = 0, retrySerial = 0, probeURL = '';
     let eventCursor = null, seenEvents = new Map();
     const emotes = Emotes?.create?.({ document, parent: poseGroup, body: gesture, defs, id,
+      onReady: () => { if (gait) gait.loops = []; },
       canStart: () => !destroyed && !hidden && !quiet && !gait && health === 'healthy' });
     const probe = document.createElement('img');
     const attribute = (node, name, value) => { value = String(value); if (node.getAttribute(name) !== value) node.setAttribute(name, value); };
@@ -197,9 +187,10 @@
       }
       const reaction = Reactions ? Reactions.pick(fresh, session)
         : fresh.some(event => event.event === 'tool-end' && event.outcome === 'success') ? 'tool-success' : null;
-      if (reaction) cue(reaction);
+      const played = reaction && cue(reaction);
       eventCursor = Math.max(boundary, latest);
       seenEvents = new Map([...seenEvents].filter(([, at]) => at >= eventCursor).slice(-128));
+      return played;
     }
     function pause() {
       const live = ownedAnimations();
@@ -256,14 +247,28 @@
       if (changed && !quiet && (hidden || health !== 'healthy')) pause();
       return changed;
     }
+    function playCue(node, keyframes, duration) {
+      stopCues();
+      const animation = node.animate(keyframes, { duration });
+      cues.add(animation); animation.finished.catch(() => {}).finally(() => cues.delete(animation));
+      return true;
+    }
+    function settle(facing) {
+      const [amount, duration] = LANDING[currentDesign.id];
+      const side = facing === 'left' ? -1 : facing === 'right' ? 1 : 0;
+      const bend = load => 'rotate(' + side * load * 28 + 'deg) scale(' + (1 + load * .75) + ',' + (1 - load) + ')';
+      return playCue(travel, [
+        { transform: 'none', easing: 'cubic-bezier(.4,0,.8,.6)' },
+        { transform: bend(amount), offset: .25, easing: 'cubic-bezier(.2,.8,.3,1)' },
+        { transform: bend(-amount * .42), offset: .65, easing: 'cubic-bezier(.37,0,.63,1)' },
+        { transform: 'none' }
+      ], duration);
+    }
     function react(kind, direction = 0) {
       const side = Math.sign(direction) || 1;
       const beats = kind === 'glance' ? [[side * 2, 0], [side * 2, 0]] : CUES[currentDesign.id][kind];
       const frames = [[0, 0], ...beats, [0, 0]].map(([x, y]) => ({ transform: 'translate(' + x + 'px,' + y + 'px)', easing: 'cubic-bezier(.37,0,.63,1)' }));
-      stopCues();
-      const animation = motion.animate(frames, { duration: CUE_DURATION[kind] });
-      cues.add(animation); animation.finished.catch(() => {}).finally(() => cues.delete(animation));
-      return true;
+      return playCue(motion, frames, CUE_DURATION[kind]);
     }
     function cue(kind, { direction = 0 } = {}) {
       if (destroyed || hidden || quiet || gait || health !== 'healthy' || typeof motion.animate !== 'function') return false;
@@ -271,6 +276,7 @@
       // plays as authored material cels, and ordinary reactions wait for it.
       if (CLONE_CUES.has(kind)) return Boolean(emotes?.cue(kind));
       if (emotes?.locked?.()) return false;
+      if (!Model.allowsCue(priority, kind)) return false;
       if (kind === 'wave') kind = 'greet';
       if (kind === 'tool-success') {
         activity?.cue?.(kind, { direction });
@@ -282,38 +288,45 @@
         if (view?.CustomEvent) actorNode.dispatchEvent?.(new view.CustomEvent('office-reaction', { detail: { kind } }));
         return true;
       }
-      if (emotes?.cue(kind === 'attention' ? 'startle' : kind, direction)) return true;
+      // Atlas emotes hide the whole gesture, including the request or error
+      // marker. For those states only the outer body track may respond.
+      if (!priority && emotes?.cue(kind === 'attention' ? 'startle' : kind, direction)) return true;
       if (activity?.cue?.(kind, { direction })) return true;
       if (!['glance', 'startle', 'greet', 'attention'].includes(kind)) return false;
       return react(kind, direction);
     }
     function stopGait() {
       if (!gait) return;
-      if (gait.owner) retiredRoutes.add(gait.owner);
+      if (gait.stride?.owner) retiredRoutes.add(gait.stride.owner);
       gait = null;
+      travel.style.removeProperty('transform');
+      travel.removeAttribute('data-stride-facing');
       delete actorNode.dataset.locomotion; delete actorNode.dataset.locomotionSource; delete actorNode.dataset.locomotionPhase;
     }
     function locomotion(sample, releasedOwner) {
       if (destroyed || !gait || quiet || hidden) return false;
       if (sample === null) {
-        if (!releasedOwner || gait.owner !== releasedOwner) return false;
-        retiredRoutes.add(releasedOwner); gait.owner = null; return true;
+        if (!releasedOwner || gait.stride?.owner !== releasedOwner) return false;
+        retiredRoutes.add(releasedOwner); gait.stride.owner = null; return true;
       }
       const owner = sample?.owner, distance = sample?.distanceWorld;
       if (!owner || !['object', 'function'].includes(typeof owner) || retiredRoutes.has(owner)
         || !Number.isFinite(distance) || distance < 0 || !Number.isFinite(sample.speedWorld) || sample.speedWorld < 0) return false;
-      if (!gait.loops.length) {
+      const acquire = !gait.loops.length;
+      if (acquire) {
         gait.loops = ownedAnimations().filter(animation => typeof animation.animationName === 'string' && animation.animationName.startsWith('cp-walk-'));
         for (const animation of gait.loops) animation.pause();
       }
-      if (gait.owner !== owner) {
-        if (gait.owner) retiredRoutes.add(gait.owner);
-        gait.owner = owner; gait.lastDistance = distance;
+      const previous = gait.stride, stride = Model.strideFor(currentDesign.id, sample, previous);
+      if (previous?.owner && previous.owner !== owner) retiredRoutes.add(previous.owner);
+      if (acquire || previous?.phase !== stride.phase) {
+        for (const animation of gait.loops) animation.currentTime = stride.phase;
+        attribute(actorNode, 'data-locomotion-phase', stride.phase);
       }
-      gait.phase += Math.max(0, distance - gait.lastDistance) * 600 / 192;
-      gait.lastDistance = Math.max(gait.lastDistance, distance);
-      for (const animation of gait.loops) animation.currentTime = gait.phase;
-      attribute(actorNode, 'data-locomotion-source', 'distance'); attribute(actorNode, 'data-locomotion-phase', gait.phase);
+      if (!previous) attribute(actorNode, 'data-locomotion-source', 'distance');
+      if (previous?.facing !== stride.facing) attribute(travel, 'data-stride-facing', stride.facing);
+      if (previous?.transform !== stride.transform) travel.style.setProperty('transform', stride.transform);
+      gait.stride = stride;
       return true;
     }
     function update(value = session, options = {}) {
@@ -325,11 +338,16 @@
       const normalized = { ...options, hidden, lowPower: Boolean(options.lowPower || office?.dataset.lowPower === 'true'), reducedMotion: Boolean(options.reducedMotion || media?.matches || office?.dataset.reducedMotion === 'true') };
       const base = Model.plan(session, normalized), work = hidden ? Model.plan(session, { ...normalized, hidden: false }) : base;
       const nextIdentity = Model.identityFor(session);
+      const nextPriority = Model.priorityFor(session, normalized);
+      if (nextIdentity !== identity || priority !== nextPriority || options.walking && !gait) {
+        stopCues();
+      }
+      priority = nextPriority;
       if (nextIdentity !== identity) { lease?.release(); identity = nextIdentity; lease = registry.open(session); waiting = false; eventCursor = null; seenEvents.clear(); }
       const elapsed = lease.sample(work.kind, { now: options.now, visible: base.active && base.animate && !quiet && health === 'healthy' });
       activityElapsed = elapsed;
       const plan = base.active ? Model.plan(session, { ...normalized, visibleElapsed: elapsed }) : base;
-      const nextPose = poseFor(session, options), index = sourcePoseFor(session, options, currentDesign.id);
+      const nextPose = poseFor(session, options), index = sourcePoseFor(session, options, currentDesign.id, nextPose);
       const walking = Boolean(options.walking && !quiet);
       if (pose !== nextPose) {
         attribute(layer, 'data-pose', nextPose); pose = nextPose;
@@ -346,19 +364,19 @@
       if (!last || nextIdentity !== last.identity) style(layer, '--cp-offset', work.phaseOffset + 'ms');
       if (image) style(image, 'opacity', '0');
       if (!body.classList.contains('has-avatar-performance')) body.classList.add('has-avatar-performance');
-      if (walking && !gait) { gait = { owner: null, phase: 0, lastDistance: 0, loops: [] }; attribute(actorNode, 'data-locomotion', 'true'); }
+      const stopped = !walking && gait?.stride;
+      if (walking && !gait) { gait = { stride: null, loops: [] }; attribute(actorNode, 'data-locomotion', 'true'); }
       else if (!walking) stopGait();
       // Lifecycle suppression precedes attention. A stale request is not a
       // current request, and resource recovery must not resurrect its props.
-      observedActivity = work.active && !['resting', 'completed'].includes(nextPose)
-        ? session.activity === 'error' ? 'error' : session.attention === true ? 'waiting-user' : session.activity : '';
+      observedActivity = work.active && !['resting', 'completed'].includes(nextPose) ? priority || session.activity : '';
       activityAnimate = Boolean(!quiet && observedActivity && work.active && work.animate);
       activity?.update?.({ activity: repertoireActivity(walking), attention: Boolean(observedActivity) && session.attention === true, creature: currentDesign.id, identity, elapsed, animate: activityAnimate, quiet, walking, hidden, healthy: health === 'healthy', preview: options.preview === true, repertoireIndex: options.repertoireIndex, poseIndex: index });
       // Hidden pauses the existing activity and expression clocks together.
       const performed = frames?.update?.({ creature: currentDesign.id, activity: observedActivity, animate: activityAnimate, quiet, walking, painted: !vectorPreview(options), phase: options.preview ? 0 : elapsed - work.phaseOffset });
       attribute(layer, 'data-frames', Boolean(performed?.painted));
-      emotes?.update({ species: currentDesign.id, identity, disabled: quiet || walking,
-        idle: index === 0 && !performed?.painted && !options.standby && !options.reaction });
+      emotes?.update({ species: currentDesign.id, identity, disabled: quiet || walking, priority,
+        idle: !priority && index === 0 && !performed?.painted && !options.standby && !options.reaction });
       if (quiet) {
         stopCues(); paused.clear();
         for (const animation of ownedAnimations()) if (typeof animation.animationName !== 'string') animation.cancel();
@@ -367,8 +385,13 @@
       else if (wasHidden || paused.size) resume();
       const needsAttention = observedActivity === 'waiting-user';
       if (needsAttention && !waiting && !walking) cue('attention');
-      waiting = needsAttention;
-      observeToolSuccess();
+      waiting = needsAttention || waiting && priority === 'waiting-user';
+      const reacted = observeToolSuccess();
+      // A real route releases ownership after its final zero-speed sample.
+      // Replans, interrupted walks and priority changes have no landing beat.
+      if (stopped && !stopped.owner && stopped.phase > 0 && !stopped.speed && last?.identity === identity
+        && !reacted && !priority && !hidden && !quiet && !options.standby && !options.reaction
+        && health === 'healthy' && typeof travel.animate === 'function') settle(stopped.facing);
       last = { ...plan, asset: currentDesign.asset, pose, poseIndex: index, identity, appearanceKey: currentDesign.appearanceKey, variantIndex: currentDesign.variantIndex };
       return last;
     }

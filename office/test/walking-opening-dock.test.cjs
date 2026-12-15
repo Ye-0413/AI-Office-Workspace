@@ -14,6 +14,23 @@ test('a not-yet-created real helper and the actual pump select exactly the same 
  h.actors.set(h.first.id,h.first);h.actors.set(h.second.id,h.second);assert.equal(h.context.nextEntryCandidate().actor,h.first);assert.deepEqual(h.pairs(incoming),[['z-first','root']]);
  h.first.entryPending=false;assert.equal(h.context.nextEntryCandidate().actor,h.second);assert.deepEqual(h.pairs(incoming),[['a-second','root']]);assert.equal(JSON.stringify(incoming),before);
 });
+test('a reversed portal schedule cannot strand two new helpers behind the one without a split route',()=>{
+ const h=harness(),incoming=[h.parent.session,h.first.session,h.second.session];
+ const [[childId,parentId]]=h.pairs(incoming);
+ h.parent.position={x:49.5,y:65.5};h.first.target={x:85.54,y:80};h.second.target={x:90,y:54.78};
+ h.context.currentPage.openingProof={childId,parentId,source:{...h.parent.position},target:{...h.first.target},scale:1};
+ // A far-first portal proof may create the second actor before the first.
+ h.actors.set(h.second.id,h.second);h.actors.set(h.first.id,h.first);
+ const next=h.context.nextEntryCandidate();
+ assert.equal(next.actor,h.first);assert.equal(h.context.openingRouteReady(next.actor,next.parent),true);
+ assert.deepEqual([...h.actors.keys()],['root','a-second','z-first']);
+ assert.deepEqual(h.pairs(incoming),[['a-second','root']],'a new geometry solve selects its own source');
+ h.parent.pendingStation={};assert.equal(h.context.nextEntryCandidate(),null,'busy parents still own their own journey');
+ h.second.stagedEntry=true;assert.equal(h.context.nextEntryCandidate().actor,h.second,'an existing staged source takes precedence');
+ h.parent.pendingStation=null;h.second.stagedEntry=false;h.first.entryPending=false;
+ assert.equal(h.context.nextEntryCandidate().actor,h.second);
+ assert.equal(h.context.openingRouteReady(h.second,h.parent),false,'the next sibling still needs an independent route');
+});
 test('queued parent navigation waits without a source pin, while an actually staged split owns its finite source until charge completes',()=>{
  const h=harness();h.actors.set(h.first.id,h.first);const incoming=[h.parent.session,h.first.session];
  for(const state of ['pendingStation','motion','navigation','yielding','routeReservation','resumeNavigation']){h.parent[state]={};assert.deepEqual(h.pairs(incoming),[]);assert.equal(h.context.pinnedDockIds().has('root'),false);h.parent[state]=null;}

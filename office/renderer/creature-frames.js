@@ -38,6 +38,72 @@
   });
   // Work zone side per species (Moss keeps its tools on the left).
   const SIDE = Object.freeze({ folio: 1, ink: 1, moss: -1, thread: 1, glow: 1 });
+  // The reel draws the working paw behind the tool. Let its tip curl over
+  // the near edge for a few contacts. Each point is [cel phase, x, y] in
+  // source texels relative to the feet, on the unmirrored artwork.
+  const CONTACTS = {
+    coding:    [[.14, 15, -7], [.32, 18, -17], [.48, 18, -15], [.64, 16, -7]],
+    reading:   [[.21, 16, -11], [.42, 18, -17], [.58, 17, -17], [.72, 16, -11]],
+    searching: [[.16, 15, -7], [.29, 17, -13], [.47, 18, -15], [.62, 16, -7]],
+    planning:  [[.16, 17, -17], [.28, 18, -18], [.46, 18, -12], [.55, 16, -10]],
+    designing: [[.15, 17, -12], [.28, 18, -15], [.42, 18, -14], [.61, 17, -11]],
+    testing:   [[.15, 18, -14], [.24, 18, -11], [.57, 18, -11], [.72, 18, -14]],
+    building:  [[.16, 17, -14], [.32, 18, -18], [.52, 18, -18], [.74, 17, -11]],
+    running:   [[.17, 17, -14], [.29, 18, -12], [.43, 16, -8], [.56, 17, -13]]
+  };
+  const DETAILS = {
+    folio:  { eye: [-5, -19], skin: '#fff0c5', paw: '#efc88d', ink: '#242439', laps: 6, lead: .12, blinks: [1, 3, 4] },
+    ink:    { eye: [-3, -14], skin: '#64a4ea', paw: '#64a4ea', ink: '#24274c', laps: 5, lead: .10, blinks: [2, 3] },
+    moss:   { eye: [-4, -16], skin: '#d37c53', paw: '#d37c53', ink: '#402d36', laps: 7, lead: .13, blinks: [2, 4, 6] },
+    thread: { eye: [-4, -17], skin: '#f38279', paw: '#f38279', ink: '#242439', laps: 6, lead: .08, blinks: [1, 2, 4] },
+    glow:   { eye: [-4, -16], skin: '#fff1a3', paw: '#ffc462', ink: '#744038', laps: 7, lead: .11, blinks: [1, 4, 5] }
+  };
+  // The pixel manifest deliberately shares a timing entry across species.
+  const workTracks = new Map();
+  function workKeys(species, activity, entry) {
+    const id = species + '/' + activity;
+    if (workTracks.has(id)) return workTracks.get(id);
+    const contacts = CONTACTS[activity], { laps, lead, blinks } = DETAILS[species];
+    const paw = [], lid = [], duration = entry.duration * laps;
+    const tuck = [13, -7];
+    function key(index, [x, y], opacity = 1) {
+      paw.push({ offset: index / (entry.frames * laps), transform: `translate(${x}px,${y}px)`, opacity, easing: 'step-end' });
+    }
+    function reach(lap, targets) {
+      const start = targets[0][0] - lead, end = targets.at(-1)[0] + lead;
+      const poses = [[start, ...tuck], ...targets, [end, ...tuck]]
+        .map(([beat, x, y]) => [Math.round((lap + beat) * entry.frames), x, y]);
+      // Bake integral positions once. WAAPI holds them on the same grid as
+      // the sheet, with no runtime sampling or fractional pixel drift.
+      for (let i = 1; i < poses.length; i++) {
+        const [a, x, y] = poses[i - 1], [b, u, v] = poses[i];
+        const steps = Math.max(1, Math.min(b - a, Math.max(Math.abs(u - x), Math.abs(v - y))));
+        for (let j = 0; j < steps; j++) {
+          const t = j / steps;
+          key(a + Math.round((b - a) * t), [Math.round(x + (u - x) * t), Math.round(y + (v - y) * t)]);
+        }
+      }
+      key(poses.at(-1)[0], tuck, 0);
+    }
+    key(0, tuck, 0);
+    reach(0, contacts);
+    reach(2, contacts.slice(-2));
+    reach(laps - 2, contacts.slice(0, 2));
+    key(laps * entry.frames, tuck, 0);
+    // The last two cels and first cel of every working strip share the
+    // same eye position. Keep a small margin at both ends of that window.
+    const blink = (ms, opacity) => lid.push({ offset: ms / duration, opacity, easing: 'step-end' });
+    const cel = entry.duration / entry.frames;
+    blink(0, 0);
+    for (const lap of blinks) {
+      blink(lap * entry.duration - 2 * cel + 2, 1);
+      blink(lap * entry.duration + cel - 2, 0);
+    }
+    blink(duration, 0);
+    const result = { duration, paw, lid };
+    workTracks.set(id, result);
+    return result;
+  }
   const r = value => Number(value.toFixed(3));
   const T = ({ x = 0, y = 0, rot = 0, sx = 1, sy = 1 }) => 'translate(' + r(x) + 'px,' + r(y) + 'px) rotate(' + r(rot) + 'deg) scale(' + r(sx) + ',' + r(sy) + ')';
   const K = (offset, pose, easing = ORGANIC) => ({ offset, transform: T(pose), easing });
@@ -91,15 +157,39 @@
     const element = (tag, attrs, parent) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v)); parent?.append(n); return n; };
     // The clip stays at the foot anchor while one image moves between
     // cells. No frame ticker or stack of transparent images per creature.
-    let group = null, frameClip = null, image = null;
+    let group = null, frameClip = null, image = null, details = null;
     if (shell && defs) {
       frameClip = element('clipPath', { id: id + '-frame-cell' }, defs);
       element('rect', { x: FRAME_LEFT, y: FRAME_TOP, width: SPAN, height: SPAN }, frameClip);
       group = element('g', { class: 'cp-frames', 'data-active': 'false', 'data-ready': 'false', 'clip-path': 'url(#' + frameClip.id + ')' }, shell);
       image = element('image', { class: 'cp-frame', x: FRAME_LEFT, y: FRAME_TOP, preserveAspectRatio: 'none' }, group);
     }
+    function addDetails(activity, entry, phase) {
+      if (!Object.hasOwn(CONTACTS, activity)) return;
+      const profile = DETAILS[species], keys = workKeys(species, activity, entry);
+      const unit = SPAN / MANIFEST.cell;
+      const layer = element('g', { class: 'cp-work-detail', 'shape-rendering': 'crispEdges',
+        transform: `translate(${FRAME_LEFT + SPAN / 2} ${FEET_Y}) scale(${SIDE[species] * unit} ${unit})` }, group);
+      const paw = element('g', { class: 'cp-work-paw', opacity: 0 }, layer);
+      element('path', { d: 'M-9 1h2v-1h1v-1h2v-1h4v4h-3v1h-2v1h-4z', fill: '#242439' }, paw);
+      element('path', { d: 'M-8 2h2v-1h1v-1h2v-1h2v2h-3v1h-2v1h-2z', fill: profile.paw }, paw);
+      const [x, y] = profile.eye;
+      const lid = element('g', { class: 'cp-work-blink', opacity: 0 }, layer);
+      const eyes = `M${x} ${y}h3v4h-3zM${x + 8} ${y}h3v4h-3z`;
+      element('path', { d: eyes, fill: profile.skin }, lid);
+      element('path', { d: `M${x} ${y + 2}h3v1h-3zM${x + 8} ${y + 2}h3v1h-3z`, fill: profile.ink }, lid);
+      const timing = { duration: keys.duration, iterations: Infinity, fill: 'both' };
+      const animations = [paw.animate(keys.paw, timing), lid.animate(keys.lid, timing)];
+      const at = Number.isFinite(phase) ? ((phase % keys.duration) + keys.duration) % keys.duration : 0;
+      for (const animation of animations) animation.currentTime = at;
+      details = { layer, animations };
+    }
     function stopPainted() {
       reel?.cancel(); reel = null; paintedKey = ''; painted = null;
+      if (details) {
+        for (const animation of details.animations) animation.cancel();
+        details.layer.remove(); details = null;
+      }
       if (probe) { probe.onload = null; probe = null; }
       if (group) { attribute(group, 'data-active', 'false'); attribute(group, 'data-ready', 'false'); }
     }
@@ -130,15 +220,22 @@
       request.src = href;
       if (request.complete) decoded();
       if (still || typeof image.animate !== 'function') return;
+      // Keep the session's selected cel, but share its next paint boundary
+      // with the other 30 Hz reels. Arbitrary sub-frame offsets otherwise
+      // dirty a crowded room on every display refresh. Only align at mount;
+      // hiding, resuming and metadata retain the original native clocks.
+      const now = document.timeline?.currentTime;
+      if (Number.isFinite(now) && Number.isFinite(phase)) {
+        const index = Math.floor(phase * entry.frames / entry.duration);
+        const fraction = (now * entry.frames / entry.duration) % 1;
+        phase = (index + fraction) * entry.duration / entry.frames;
+      }
       const at = Number.isFinite(phase) ? ((phase % entry.duration) + entry.duration) % entry.duration : 0;
       reel = image.animate(keyframes(entry), { duration: entry.duration, iterations: Infinity, fill: 'both' });
       reel.currentTime = at;
+      addDetails(activity, entry, phase);
     }
     function stopLoop() { if (loop) { loop.cancel(); loop = null; } key = ''; }
-    function hold(activity) {
-      const sig = signature(species, activity);
-      style(pose, 'transform', sig ? sig.frames[0].transform : 'none');
-    }
     function update({ creature: next = species, activity = '', animate = false, quiet = false, walking = false, painted: allowPainted = true, phase = 0 } = {}) {
       if (destroyed) return null;
       species = Object.hasOwn(SIDE, next) ? next : 'folio';
@@ -146,19 +243,19 @@
       // props for its activity; the signature stays the fallback.
       const live = animate && !walking && !quiet;
       if (group && allowPainted && !walking && (live || quiet) && strip(species, activity)) paint(activity, phase, !live); else stopPainted();
-      const sig = live && !painted ? signature(species, activity) : null;
-      const nextKey = sig ? [species, activity, sig.duration].join('|') : '';
+      const fallback = !painted && !walking && (quiet || live) && Object.hasOwn(FAMILIES, activity);
+      const nextKey = fallback ? [species, activity, quiet ? 'still' : 'live'].join('|') : '';
       attribute(pose, 'data-family', FAMILIES[activity] || 'idle');
       if (nextKey !== key) {
         stopLoop();
-        if (sig && typeof pose.animate === 'function') {
+        const sig = fallback ? signature(species, activity) : null;
+        if (sig && live && typeof pose.animate === 'function') {
           style(pose, 'transform', 'none');
           loop = pose.animate(sig.frames, { duration: sig.duration, iterations: Infinity, easing: 'linear', fill: 'both' });
           const at = Number.isFinite(phase) ? ((phase % sig.duration) + sig.duration) % sig.duration : 0;
           loop.currentTime = at;
-          key = nextKey;
-        } else if (quiet && !walking && !painted) hold(activity);
-        else style(pose, 'transform', 'none');
+        } else style(pose, 'transform', sig ? sig.frames[0].transform : 'none');
+        key = nextKey;
       }
       return { family: FAMILIES[activity] || 'idle', loop, painted: Boolean(painted) };
     }

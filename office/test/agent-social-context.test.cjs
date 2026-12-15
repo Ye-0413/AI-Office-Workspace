@@ -146,3 +146,104 @@ test('all twelve actual vector compositions are distinct even without labels, CS
   }
   assert.equal(vectors.size,12);
 });
+
+test('automatic cooldown and quiet heartbeats skip measurement, then the active guard reads the world just once',async()=>{
+  const f=fixture();
+  let reads=0;
+  const measure=f.world.getBoundingClientRect.bind(f.world);
+  f.world.getBoundingClientRect=()=>{reads++;return measure();};
+  f.api.tick();
+  const due=f.api.state().nextAuto;
+  assert.ok(due>f.time);
+  await f.step(due-f.time-1);
+  f.api.tick();
+  assert.equal(reads,0);
+  await f.step(1);
+  f.api.tick();
+  assert.ok(f.api.state().active);
+  assert.equal(reads,1);
+  await f.step(16);
+  assert.equal(reads,2);
+  f.settings.lowPower=true;
+  f.api.tick();
+  assert.equal(f.layer.children.length,0);
+  assert.equal(reads,2);
+  f.api.destroy();
+});
+
+test('small screens keep the handoff, takeoff, catch and delayed answer visible without tiny caption text',()=>{
+  for(const [venue,kind]of [['workshop','paperplane-nod'],['workshop','blueprint-pass'],['teahouse','pastry-pass'],['observatory','star-note']]){
+    const f=fixture();f.settings.venue=venue;
+    f.world.box={left:0,top:0,width:640,height:360};
+    f.a.body.box={left:158,top:160,width:56,height:47};
+    f.b.body.box={left:324,top:152,width:56,height:47};
+    assert.equal(f.api.trigger({kind}),true);
+    const v=f.layer.children[0],prop=v.querySelectorAll('.social-prop')[0];
+    assert.equal(v.dataset.compact,'true');
+    assert.equal(v.querySelectorAll('.social-caption')[0].style.display,'none');
+    const scale=Number(/scale\((.+)\)/.exec(prop.children[0].attrs.transform)[1]);
+    assert.ok(scale*.5>=.55 && scale*48<112,'readable yet narrower than the body');
+    const [call,answer]=v.querySelectorAll('.social-reaction');
+    const beat=part=>part.animations[0].frames.find(frame=>frame.opacity===1).offset;
+    assert.ok(beat(answer)-beat(call)>.4);
+    const track=prop.animations[0].frames;
+    const xy=frame=>/translate\(([-\d.]+)px,([-\d.]+)px\)/.exec(frame.transform).slice(1).map(Number);
+    const flight=track.filter(frame=>frame.offset>=.18&&frame.offset<.71).map(xy);
+    assert.ok(flight.length>12);
+    for(let i=1;i<flight.length;i++)assert.ok(flight[i][0]>flight[i-1][0],'no stop at the apex');
+    assert.ok(flight[9][1]<Math.min(flight[0][1],flight.at(-1)[1]));
+    assert.ok(xy(track.at(-3))[1]>xy(track.at(-2))[1],'receiver yields then recovers');
+    assert.equal(f.raf.size,1);
+    f.api.destroy();
+  }
+});
+
+test('an urgent response immediately clears a social prop without attenuating or rewinding the real work owner',async()=>{
+  for(const change of [{attention:true},{activity:'waiting-user'},{activity:'error'},{status:'waiting'}]){
+    const f=fixture();assert.equal(f.api.trigger({kind:'paperplane-nod'}),true);
+    await f.step(480);
+    Object.assign(f.b.session,change);
+    f.api.update();
+    assert.equal(f.api.state().active,null);assert.equal(f.api.state().exiting,null);
+    assert.equal(f.layer.children.length,0);assert.equal(f.raf.size,0);
+    assert.equal(f.work.playState,'running');assert.equal(f.work.currentTime,480);
+    f.api.destroy();
+  }
+});
+
+test('a lone companion skips geometry even after the automatic due time',async()=>{
+  const f=fixture();f.actors.pop();
+  let reads=0;const measure=f.world.getBoundingClientRect.bind(f.world);
+  f.world.getBoundingClientRect=()=>{reads++;return measure();};
+  f.api.tick();await f.step(f.api.state().nextAuto-f.time+1);
+  f.api.tick();f.api.tick();
+  assert.equal(reads,0);
+  f.actors.push(f.b);f.api.tick();
+  assert.ok(f.api.state().active);assert.equal(reads,1);
+  f.api.destroy();
+});
+
+test('the same venue in another room cannot inherit an interaction or the tail of a former pair',()=>{
+  for(const fading of [false,true]){
+    const f=fixture();f.settings.room={id:'north'};f.settings.roomKey='all';
+    assert.equal(f.api.trigger({kind:'blueprint-pass'}),true);
+    f.settings.room={id:'north'};f.api.update();assert.ok(f.api.state().active);
+    if(fading){f.settings.language='en';f.api.update();assert.ok(f.api.state().exiting);f.settings.roomKey='south';}
+    else f.settings.room={id:'south'};
+    f.api.update();
+    assert.equal(f.layer.children.length,0);assert.equal(f.raf.size,0);
+    assert.equal(f.api.state().active,null);assert.equal(f.api.state().exiting,null);
+    f.api.destroy();
+  }
+});
+
+test('a non-participant under a caption keeps its face and label clear',()=>{
+  const f=fixture();
+  f.a.body.box.left=280;f.b.body.box.left=650;
+  const third=f.actor('unavailable',42,26);third.session.attention=true;
+  assert.equal(f.api.trigger({kind:'paperplane-nod'}),true);
+  const caption=f.layer.querySelectorAll('.social-caption')[0];
+  assert.equal(caption.style.display,'none');assert.equal(caption.animations.length,0);
+  assert.equal(f.layer.querySelectorAll('.social-hand').length,2);
+  f.api.destroy();
+});

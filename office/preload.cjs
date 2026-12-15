@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('office',Object.freeze({
   getUsageEvents:filters=>invoke('usage-events',filters),
   getUsageStatus:()=>invoke('usage-status'),
   getTokenUsage:filters=>invoke('token-usage',filters),
+  refreshQuota:provider=>invoke('refresh-quota',provider),
   refreshTokenUsage:()=>invoke('token-refresh'),
   answerAgentQuestion:input=>invoke('answer-question',input),
   returnQuestionToNative:id=>invoke('question-native',id),

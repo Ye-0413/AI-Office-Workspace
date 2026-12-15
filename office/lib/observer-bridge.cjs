@@ -38,6 +38,7 @@ const MAX_CONFIG = 2 * 1024 * 1024;
 const MAX_READ = 64 * 1024;
 const MAX_LINE = 16 * 1024;
 const SPOOL_TARGET = 8 * 1024 * 1024;
+const DETECTION_TTL_MS = 5000;
 const EVENT_NAMES = new Set(['session-start', 'turn-start', 'tool-start', 'tool-end', 'activity', 'waiting-user', 'subagent-start', 'subagent-end', 'turn-end', 'session-end', 'interrupted', 'error', 'metadata']);
 const ACTIVITIES = new Set(['reading', 'searching', 'planning', 'coding', 'designing', 'building', 'testing', 'running', 'waiting-user', 'waiting-tool', 'idle', 'error', 'unknown']);
 
@@ -253,6 +254,7 @@ function createObserverBridge(options = {}) {
   if (!plain(dataDir, 4096) || !path.isAbsolute(dataDir) || !path.isAbsolute(homeDir) || !path.isAbsolute(appRoot) || !path.isAbsolute(electronPath)) throw new Error('观察桥路径必须是绝对路径');
   let running = false, timer = null, cursorVerified = false;
   const latest = new Map(), faults = new Map(), positions = new Map(), queues = new Map();
+  const detection = new Map();
   const claudeOperations = createClaudeHookOperations({ shouldRunAutomatic: () => false });
   const commandOptions = { dataDir, electronPath, appRoot };
   const integrations=createUpstreamIntegrations({homeDir,env,readConfig,commandOptions,buildCommand:(provider,event)=>buildObserverCommand(commandOptions,provider,event)});
@@ -277,14 +279,12 @@ function createObserverBridge(options = {}) {
     return staleSummary(ownedEntries(provider, snapshot).map(entry => invocationPathState(parseObserverCommand(entry.command), commandOptions)));
   }
 
-  function connection(provider) {
+  function inspectConfiguration(provider) {
     if (provider === 'hermes' || PLUGIN_PROVIDERS.includes(provider) || SPECIAL_PROVIDERS.includes(provider) || integrations.providers.includes(provider)) {
       let state;
       try {state=provider==='hermes'?inspectHermes({...commandOptions,homeDir,env}):PLUGIN_PROVIDERS.includes(provider)?inspectPlugin({...commandOptions,homeDir,env,provider}):SPECIAL_PROVIDERS.includes(provider)?inspectSpecial({...commandOptions,homeDir,env,provider}):integrations.inspect(provider);}
       catch(error){state={installed:false,available:false,detail:error.message};}
-      const warning=spoolWarning(dataDir,homeDir,provider);
-      return {provider,...state,watching:Boolean(running&&state.installed&&latest.has(provider)&&!faults.has(provider)&&!warning),lastEventAt:latest.get(provider)||null,
-        detail:faults.get(provider)||warning||state.detail};
+      return { provider, ...state };
     }
     let installed = false, detail, stale = {};
     try { const snapshot = readConfig(configPath(provider, homeDir, env), homeDir); installed = countInstalled(provider, snapshot) > 0; stale = nativeStale(provider, snapshot); }
@@ -296,10 +296,42 @@ function createObserverBridge(options = {}) {
       else if (provider === 'cursor') detail = cursorVerified ? '当前 Cursor 被动响应已静态核实；已有 CLI／后台 Worker 需重新加载观察配置，真实活动以收到的事件为准' : '保守兼容：只观察完成和结束事件；当前桌面版本的开始事件尚未核实';
       else detail = '观察配置已安装；Claude Code 真实客户端收发尚待验证';
     }
-    if (faults.has(provider)) detail = faults.get(provider);
+    return { provider, installed, ...stale, available: isAvailable, detail };
+  }
+
+  function connection(provider, state = inspectConfiguration(provider)) {
+    const native = ['codex', 'cursor', 'claude-code'].includes(provider);
+    const fault = faults.get(provider);
     const warning = spoolWarning(dataDir, homeDir, provider);
-    if (warning) detail = warning;
-    return { provider, installed, ...stale, watching: running && installed && !faults.has(provider) && !warning, lastEventAt: latest.get(provider) || null, available: isAvailable, detail };
+    return { ...state, ...(state.targetPaths ? { targetPaths: [...state.targetPaths] } : {}),
+      watching: Boolean(running && state.installed && (native || latest.has(provider)) && !faults.has(provider) && !warning),
+      lastEventAt: latest.get(provider) || null,
+      detail: (native ? warning || fault : fault || warning) || state.detail };
+  }
+
+  // Only automatic snapshots reuse file/CLI detection. Setup, explicit reads
+  // and config writes always inspect the actual files. Merge live evidence,
+  // watcher faults and spool health even when no configuration probe is due.
+  function getConnections({ cached = false } = {}) {
+    const at = now();
+    const due = PROVIDERS.filter(provider => {
+      const row = detection.get(provider);
+      return !cached || !row || at < row.at || at - row.at >= DETECTION_TTL_MS;
+    });
+    if (due.length) {
+      const rows = enrichConnections(due.map(inspectConfiguration), { homeDir, env });
+      for (const state of rows) detection.set(state.provider, { at, state });
+    }
+    const drops = dropReader?.recent();
+    return PROVIDERS.map(provider => evidence(connection(provider, detection.get(provider).state), drops?.[provider]));
+  }
+
+  async function configure(provider, install) {
+    try { return await mutate(provider, install); }
+    finally {
+      // Repairs can touch shared host files, including on partial failure.
+      detection.clear();
+    }
   }
 
   async function mutate(provider, install) {
@@ -438,7 +470,12 @@ function createObserverBridge(options = {}) {
           let parsed; try { parsed = JSON.parse(line.toString('utf8')); } catch {}
           const normalized = validNormalized(parsed, provider);
           if (normalized && isTestRecord(normalized)) receiveTest(provider, normalized);
-          else if (normalized) { latest.set(provider, now()); ledger?.recordEvent(provider, now()); try { onEvent(normalized); } catch {} }
+          else if (normalized) {
+            if (!latest.has(provider)) detection.delete(provider);
+            const at = now();
+            latest.set(provider, at); ledger?.recordEvent(provider, at);
+            try { onEvent(normalized); } catch {}
+          }
         }
         position.dropping = false;
       }
@@ -481,9 +518,8 @@ function createObserverBridge(options = {}) {
       }
     });
   }
-  function evidence(row) {
+  function evidence(row, drops) {
     const saved = ledger?.get(row.provider) || {};
-    const drops = dropReader?.recent()[row.provider] || 0;
     return { ...row, ...(saved.firstEventAt ? { firstEventAt: saved.firstEventAt } : {}), ...(saved.lastEventAt ? { observedAt: saved.lastEventAt } : {}),
       ...(saved.testPassedAt ? { testPassedAt: saved.testPassedAt } : {}), ...(drops ? { drops } : {}) };
   }
@@ -492,6 +528,7 @@ function createObserverBridge(options = {}) {
     if (running) return;
     running = true;
     cursorVerified = cursorProof(homeDir);
+    detection.clear();
     for (const provider of PROVIDERS) positions.set(provider, initialPosition(provider));
     timer = setInterval(() => {
       if (!running) return;
@@ -502,7 +539,7 @@ function createObserverBridge(options = {}) {
     timer.unref?.();
   }
   function stop() { running = false; if (timer) clearInterval(timer); timer = null; positions.clear(); ledger?.flush(); }
-  return { start, stop, getConnections: () => enrichConnections(PROVIDERS.map(connection), { homeDir, env }).map(evidence), connect: provider => mutate(provider, true), disconnect: provider => mutate(provider, false), testEvent };
+  return { start, stop, getConnections, connect: provider => configure(provider, true), disconnect: provider => configure(provider, false), testEvent };
 }
 
 module.exports = { createObserverBridge, buildObserverCommand, MARKER, EVENTS };

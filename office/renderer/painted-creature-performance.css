@@ -1,6 +1,7 @@
 /* Material-led motion for the painted workshop creatures. The 80px sprite
    cell stays inside the established body envelope after presentation scaling.
-   Layers: .cp-motion (pose entry, cues) > .cp-art (ambient breath) >
+   Layers: .cp-travel (direction and weight) > .cp-motion (pose entry,
+   cues) > .cp-art (ambient breath) >
    .cp-pose (observed state family, painted-creature-frames.js) > .cp-gesture
    (repertoire body track) > .cp-shell (one unsliced painted cell, its
    dissolving predecessor and the eyelid) + .cp-feet (stride slices). */
@@ -11,6 +12,7 @@
 .character-body[data-avatar-style="painted"]>img{opacity:0!important;filter:none!important}
 .painted-creature-rig .cp-motion,.painted-creature-rig .cp-art,.painted-creature-rig .cp-pose,.painted-creature-rig .cp-gesture,.painted-creature-rig .cp-shell,.painted-creature-rig .cp-part,.painted-creature-rig .cp-lid{transform-origin:77.5px 111px;transform-box:view-box}
 .painted-creature-rig .cp-lid[data-active="false"]{display:none}
+.painted-creature-rig .cp-travel{transform-origin:77.5px 115px;transform-box:view-box}
 /* A painted keyframe strip stands in for the atlas body, lid and feet. */
 .painted-creature-rig .cp-frames[data-active="false"]{display:none}
 /* Add complementary premultiplied pixels before compositing onto the room.
@@ -138,6 +140,10 @@
 
 /* Only the existing room ticker advances these paused stride clocks. Every
    stride is 600ms so the shared distance phase stays in step. */
+.painted-creature-performance[data-walking="true"][data-animate="true"] :is(.cp-shell,.cp-part){animation-delay:0ms;animation-play-state:paused}
+.painted-creature-performance[data-walking="true"][data-live="true"][data-pose-change="true"][data-pose="idle"] .cp-motion{animation:none}
+.painted-creature-rig [data-stride-facing="left"] .cp-feet{--cp-foot-direction:-1}
+.painted-creature-rig [data-stride-facing="front"] .cp-feet{--cp-foot-direction:0}
 .painted-creature-performance[data-walking="true"][data-animate="true"] .cp-shell{animation-name:painted-cp-walk-body;animation-duration:600ms}
 .painted-creature-performance[data-creature="folio"][data-walking="true"][data-animate="true"] .cp-shell{animation-name:painted-cp-walk-folio}
 .painted-creature-performance[data-creature="ink"][data-walking="true"][data-animate="true"] .cp-shell{animation-name:painted-cp-walk-ink}
@@ -156,10 +162,21 @@
 @keyframes painted-cp-walk-grounded{0%,50%,100%{transform:translateY(.4px) scale(1.02,.98)}25%{transform:translate(1px,-1.5px) rotate(3.8deg)}75%{transform:translate(-1px,-1.5px) rotate(-3.8deg)}}
 @keyframes painted-cp-walk-thread{0%,50%,100%{transform:scale(1.07,.93)}25%{transform:translate(.8px,-4.6px) rotate(5.8deg) scale(.95,1.06)}75%{transform:translate(-.8px,-4.6px) rotate(-5.8deg) scale(.95,1.06)}}
 @keyframes painted-cp-walk-glow{0%,50%,100%{transform:translateY(-1.8px)}25%{transform:translateY(-3.2px) rotate(2.2deg)}75%{transform:translateY(-3.2px) rotate(-2.2deg)}}
-@keyframes painted-cp-walk-left{0%,50%,100%{transform:none}25%{transform:translate(1.8px,-3.2px) rotate(-7.5deg)}75%{transform:translate(-1px,0) rotate(3.8deg)}}
-@keyframes painted-cp-walk-right{0%,50%,100%{transform:none}25%{transform:translate(-1px,0) rotate(3.8deg)}75%{transform:translate(1.8px,-3.2px) rotate(-7.5deg)}}
-@keyframes painted-cp-walk-heavy-left{0%,50%,100%{transform:none}25%{transform:translate(.9px,-1.6px) rotate(-4deg)}75%{transform:none}}
-@keyframes painted-cp-walk-heavy-right{0%,50%,100%{transform:none}25%{transform:none}75%{transform:translate(.9px,-1.6px) rotate(-4deg)}}
+/* During contact the foot travels against the body. The swing returns it
+   over a lifted arc. Moss carries its weight lower and takes shorter steps. */
+.painted-creature-rig .cp-feet{--cp-toe:calc(2px * var(--cp-foot-direction,1));--cp-tilt:calc(-6deg * var(--cp-foot-direction,1))}
+@keyframes painted-cp-walk-left{
+  0%,100%{transform:translateX(calc(-1 * var(--cp-toe)))}
+  25%{transform:translateY(-3.2px) rotate(var(--cp-tilt))}
+  50%{transform:translateX(var(--cp-toe));animation-timing-function:linear}
+}
+@keyframes painted-cp-walk-right{
+  0%,100%{transform:translateX(var(--cp-toe));animation-timing-function:linear}
+  50%{transform:translateX(calc(-1 * var(--cp-toe)))}
+  75%{transform:translateY(-3.2px) rotate(var(--cp-tilt))}
+}
+@keyframes painted-cp-walk-heavy-left{0%,100%{transform:translateX(calc(-.6 * var(--cp-toe)))}25%{transform:translateY(-1.8px)}50%{transform:translateX(calc(.6 * var(--cp-toe)))}}
+@keyframes painted-cp-walk-heavy-right{0%,100%{transform:translateX(calc(.6 * var(--cp-toe)))}50%{transform:translateX(calc(-.6 * var(--cp-toe)))}75%{transform:translateY(-1.8px)}}
 @keyframes painted-cp-walk-glide-left{0%,50%,100%{transform:none}25%{transform:translateY(-1.2px)}}
 @keyframes painted-cp-walk-glide-right{0%,50%,100%{transform:none}75%{transform:translateY(-1.2px)}}
 @media(prefers-reduced-motion:reduce){.painted-creature-performance .cp-part,.painted-creature-performance .cp-shell,.painted-creature-performance .cp-pose,.painted-creature-performance .cp-lid,.painted-creature-performance .cp-inner-light,.painted-creature-performance .cp-art,.painted-creature-performance .cp-motion{animation:none!important}}

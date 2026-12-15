@@ -42,8 +42,8 @@
     const quiet = ctx => Boolean(ctx.hidden || ctx.reducedMotion || ctx.lowPower || view.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     const skip = reason => { counts.skipped++; counts.reasons[reason]=(counts.reasons[reason] || 0)+1; return false; };
     const svg = (tag,attrs={},parent) => { const node=document.createElementNS(NS,tag); for(const [key,value] of Object.entries(attrs))node.setAttribute(key,String(value)); if(parent)parent.append(node); return node; };
-    function physical(actor) {
-      try { const m=new view.DOMMatrixReadOnly(view.getComputedStyle(actor.node).transform); return {x:m.m41/12.8,y:m.m42/7.2,scale:Math.hypot(m.m11,m.m12)}; } catch (_) { return null; }
+    function physical(actor,style) {
+      try { const m=new view.DOMMatrixReadOnly((style || view.getComputedStyle(actor.node)).transform); return {x:m.m41/12.8,y:m.m42/7.2,scale:Math.hypot(m.m11,m.m12)}; } catch (_) { return null; }
     }
     function reason(record,ctx,byId) {
       const actor=record.actor;
@@ -55,7 +55,7 @@
       const area=(ctx.layout?.ZONE_AREAS||areas)[zone]?.find(area=>(!actor.target?.area || area.id===actor.target.area) && record.position.x>=area.x1-.000001 && record.position.x<=area.x2+.000001 && record.position.y>=area.y1-.000001 && record.position.y<=area.y2+.000001);
       const targetZone=actor.target?.workZone || (actor.target?.zone==='stage' ? zone : actor.target?.zone);
       if (!actor.node.isConnected || !actor.body?.isConnected || !same(actor.position,record.position) || !same(actor.target,record.position) || targetZone!==zone || !area) return 'endpoint';
-      const style=view.getComputedStyle(actor.node), actual=physical(actor);
+      const style=view.getComputedStyle(actor.node), actual=physical(actor,style);
       if (style.display==='none' || style.visibility==='hidden' || Number(style.opacity)<.99 || !same(actual,record.position)) return 'endpoint';
       if (quiet(ctx)) return 'quiet';
       if (ctx.fitting || ctx.mode && ctx.mode!=='live' || ctx.venue!==record.venue || ctx.theme!==record.theme || ctx.artworkKey!==record.artworkKey || Math.abs((ctx.scale ?? actual.scale)-record.scale)>.00001 || Math.abs(actual.scale-record.scale)>.00001) return 'context';
@@ -68,10 +68,10 @@
           && target?.matches?.('.ap-upper,.ap-eyes,.ap-arm,.ap-foot');
       }) || false;
     }
-    function blockedRects(cast=actors()) {
+    function blockedRects(ctx,cast=actors()) {
       const room=world.getBoundingClientRect(),fx=1280/room.width,fy=720/room.height;
       if (!(room.width>0 && room.height>0)) return null;
-      const rectangles=[...(getContext()?.wallReserved || Scene.CLOCK_RESERVED || [{left:277,top:65,right:830,bottom:175}])];
+      const rectangles=[...(ctx.wallReserved || Scene.CLOCK_RESERVED || [{left:277,top:65,right:830,bottom:175}])];
       for (const actor of cast) {
         if(!actor.node?.isConnected || actor.entryPending)continue;
         const style=view.getComputedStyle(actor.node); if(style.display==='none' || style.visibility==='hidden' || Number(style.opacity)<.01)continue;
@@ -85,7 +85,7 @@
           && Number.isSafeInteger(reservation.token) && reservation.token>0 && reservation.serial===actor.serial;
         const moving=actor.motion || actor.walking || reserved || actor.yielding===true || navigation;
         const endpoint=navigation?.target || actor.target;
-        const foot=moving && physical(actor);
+        const foot=moving && physical(actor,style);
         const dx=point(foot) && point(endpoint)?(endpoint.x-foot.x)*12.8:0;
         const dy=point(foot) && point(endpoint)?(endpoint.y-foot.y)*7.2:0;
         for(const part of actor.node.querySelectorAll('.character-body,.nameplate,.actor-title,.actor-relation,.actor-subline,.family-badge,.actor-keepsake')) {
@@ -100,11 +100,13 @@
       // not a transparent inset:0 stage (which would block the whole room).
       // Festival rotation/scale/lift needs asymmetric space; labels do not
       // move with its primary group. Venue meteor tails can leave their SVG.
+      const styles=new Map();
       for(const part of world.querySelectorAll('.festival-art,.festival-caption,.venue-control svg,.venue-control-label,.venue-readout,.venue-note-text,.venue-star-target')) {
         if(!part.isConnected)continue;
         let visible=true,alpha=1;
         for(let parent=part;parent;parent=parent.parentNode) {
-          const style=view.getComputedStyle(parent);
+          let style=styles.get(parent);
+          if(!style){style=view.getComputedStyle(parent);styles.set(parent,style);}
           alpha*=Number(style.opacity);
           if(style.display==='none' || style.visibility==='hidden' || alpha<.01) {visible=false;break;}
           if(parent===world)break;
@@ -119,10 +121,10 @@
       for(const record of records)if(record.bounds && record.phase!=='waiting')rectangles.push(record.bounds);
       return rectangles;
     }
-    function mount(zone,blocked=blockedRects()) {
+    function mount(zone,ctx,blocked=blockedRects(ctx)) {
       if(!blocked)return null;
       const rx=zone==='board'?30:54,ry=zone==='board'?24:36;
-      for(const [x,y] of getContext()?.room?.stationMounts?.[zone]||MOUNTS[zone]) {
+      for(const [x,y] of ctx.room?.stationMounts?.[zone]||MOUNTS[zone]) {
         const bounds={left:x-rx,right:x+rx,top:y-ry,bottom:y+ry};
         if(!blocked.some(rect=>overlaps(bounds,rect)))return {x,y,bounds};
       }
@@ -158,13 +160,32 @@
       const origin=svg('g',{transform:'translate(60 40)'},node);
       const art=svg('g',zone==='board'?{transform:'scale(.8)'}:{},origin);
       const path=(d,parent=art,cls='station-line')=>svg('path',{d,class:cls},parent);
-      const g=()=>svg('g',{},art);
+      const g=(name,parent=art)=>svg('g',name?{class:name}:{},parent);
       const palette=venue==='teahouse'?'tea':venue==='observatory'?'star':'wood';node.dataset.palette=palette;
       if(zone==='library') {
-        const left=g(),right=g(),slip=g();
+        const left=g(),right=g();
         path(venue==='teahouse'?'M-31-17H0V17H-31Z':'M0-16Q-20-25-38-15V16Q-18 8 0 17Z',left,'station-paper');
         path(venue==='teahouse'?'M0-17H31V17H0Z':'M0-16Q20-25 38-15V16Q18 8 0 17Z',right,'station-paper');
         for(const side of [-1,1])for(let i=0;i<3;i++)path('M'+(side*7)+' '+(-9+i*7)+'Q'+(side*19)+' '+(-13+i*7)+' '+(side*31)+' '+(-8+i*7),side<0?left:right);
+        if(venue!=='teahouse') {
+          // A hinged leaf narrows to the binding, then shows its reverse.
+          // The bookmark and atlas remain above the page as it lands.
+          const page=g('station-page-turn');
+          path('M0-15Q16-22 32-13V8L26 14Q11 12 0 16Z',page,'station-paper');
+          path('M26 14V8H32Z',page,'station-accent');
+          path('M6-8Q15-12 26-8M6-1Q16-5 23-2',page);
+          animate(page,[
+            {opacity:0,transform:'scale(1,1)',offset:0},
+            {opacity:1,transform:'scale(.96,1)',offset:.12},
+            {opacity:1,transform:'scale(.66,1.22)',offset:.28},
+            {opacity:1,transform:'scale(.05,1.36)',offset:.4},
+            {opacity:1,transform:'scale(-.72,1.16)',offset:.54},
+            {opacity:1,transform:'scale(-1,1)',offset:.65},
+            {opacity:0,transform:'scale(-1,1)',offset:.77},
+            {opacity:0,offset:1}
+          ]);
+        }
+        const slip=g();
         if(venue==='workshop') {
           path('M20-23H28V-3L24-7 20-3Z',slip,'station-accent');path('M-22 2L-16-5-9 2V8H-22Z',left);
           animate(left,[{transform:'rotate(7deg)',offset:0},{transform:'rotate(-5deg)',offset:.3},{transform:'rotate(2deg)',offset:.68},{transform:'rotate(0deg)',offset:1}]);
@@ -175,7 +196,7 @@
           path('M8 5Q16-9 27-9Q27 4 8 5ZM10 4L22-4',slip,'station-leaf');
           animate(left,[{transform:'translateX(4px) scaleX(.95)',offset:0},{transform:'translateX(-3px) scaleX(1)',offset:.55},{transform:'translateX(0px) scaleX(1)',offset:1}]);
           animate(right,[{transform:'translateX(-4px) scaleX(.95)',offset:0},{transform:'translateX(3px) scaleX(1)',offset:.55},{transform:'translateX(0px) scaleX(1)',offset:1}]);
-          animate(slip,[{transform:'translate(-7px,-8px) rotate(-12deg)',offset:0},{transform:'translate(2px,5px) rotate(9deg)',offset:.6},{transform:'translate(0px,2px) rotate(0deg)',offset:1}]);
+          animate(slip,[{transform:'translate(-7px,-8px) rotate(-12deg) scale(.6)',offset:0},{transform:'translate(-3px,-3px) rotate(18deg) scale(.95)',offset:.35},{transform:'translate(2px,5px) rotate(9deg) scale(1.1)',offset:.6},{transform:'translate(0px,2px) rotate(0deg) scale(1)',offset:.84},{transform:'translate(0px,2px) rotate(0deg) scale(1)',offset:1}]);
         } else {
           path('M-20 5L-8-7 10 1 24-9',right,'station-line');svg('circle',{cx:14,cy:0,r:12,class:'station-metal'},slip);path('M4 0H24M14-10V10',slip,'station-accent-line');
           [[9,-7],[23,-2],[16,8]].forEach(([x,y],i)=>{const star=g();path('M'+(x-3)+' '+y+'H'+(x+3)+'M'+x+' '+(y-3)+'V'+(y+3),star,'station-accent-line');animate(star,[{opacity:0,offset:0},{opacity:0,offset:.1+i*.13},{opacity:1,offset:.36+i*.13},{opacity:.6,offset:1}],OUT);});
@@ -190,21 +211,39 @@
           animate(note,[{transform:'translate(0px,4px) rotate(-6deg)',offset:0},{transform:'translate(0px,-3px) rotate(4deg)',offset:.45},{transform:'translate(0px,0px) rotate(0deg)',offset:1}]);
         } else {
           const coords=venue==='observatory'?[[-23,8],[-9,-8],[9,2],[25,-9]]:[[-25,-8],[-9,-8],[-9,8],[24,8]];
-          coords.slice(1).forEach((p,i)=>{const prev=coords[i],link=g();path('M'+prev[0]+' '+prev[1]+'L'+p[0]+' '+p[1],link,'station-accent-line');animate(link,[{opacity:0,offset:0},{opacity:0,offset:.08+i*.13},{opacity:1,offset:.3+i*.13},{opacity:.65,offset:1}],OUT);});
+          coords.slice(1).forEach((p,i)=>{const prev=coords[i],link=g('',sheet);path('M'+prev[0]+' '+prev[1]+'L'+p[0]+' '+p[1],link,'station-accent-line');animate(link,[{opacity:0,offset:0},{opacity:0,offset:.1+i*.19},{opacity:1,offset:.29+i*.19},{opacity:.8,offset:1}],OUT);});
           for(const[x,y]of coords)svg(venue==='observatory'?'circle':'rect',venue==='observatory'?{cx:x,cy:y,r:2.8,class:'station-accent'}:{x:x-3,y:y-3,width:6,height:6,class:'station-accent'},sheet);
+          const pointer=g('station-board-pointer',sheet);
+          path(venue==='observatory'?'M0-7L2-2 7 0 2 2 0 7-2 2-7 0-2-2Z':'M0 0L1-6 6-14 10-11 5-3Z',pointer,'station-marker');
+          animate(pointer,[{opacity:0,transform:'translate('+coords[0][0]+'px,'+coords[0][1]+'px)',offset:0},
+            ...coords.map(([x,y],i)=>({opacity:1,transform:'translate('+x+'px,'+y+'px)',offset:.1+i*.19})),
+            {opacity:0,transform:'translate('+coords[3][0]+'px,'+(coords[3][1]-2)+'px)',offset:.86},{opacity:0,offset:1}]);
         }
         animate(sheet,[{transform:'translate(0px,2px) scaleX(.95)',offset:0},{transform:'translate(0px,-2px) scaleX(1)',offset:.4},{transform:'translate(0px,0px) scaleX(1)',offset:1}]);
       } else if(zone==='desk') {
         if(venue==='workshop') {
           path('M-35-12H35V13H-35Z',art,'station-paper');path('M-24 0H-12V-6H1V7H17V-2H28',art,'station-accent-line');
           for(const x of [-35,35]) {const wheel=g();svg('circle',{cx:x,cy:0,r:9,class:'station-metal'},wheel);path('M'+(x-6)+' 0H'+(x+6)+'M'+x+'-6V6',wheel);wheel.style.transformOrigin=x+'px 0px';animate(wheel,[{transform:'rotate(-12deg)',offset:0},{transform:'rotate(30deg)',offset:.7},{transform:'rotate(36deg)',offset:1}]);}
-          const current=g();svg('circle',{cx:0,cy:0,r:2.5,class:'station-accent'},current);animate(current,[{transform:'translate(-24px,0px)',offset:0},{transform:'translate(-12px,-6px)',offset:.25},{transform:'translate(1px,7px)',offset:.55},{transform:'translate(28px,-2px)',offset:1}]);
+          // Touch every elbow of the copper trace at constant travel speed.
+          const current=g('station-circuit-bead');svg('circle',{cx:0,cy:0,r:4,class:'station-marker'},current);
+          const trace=[[-24,0,0],[-12,0,12],[-12,-6,18],[1,-6,31],[1,7,44],[17,7,60],[17,-2,69],[28,-2,80]];
+          animate(current,trace.map(([x,y,distance])=>({transform:'translate('+x+'px,'+y+'px)',offset:distance/80})),OUT);
         } else if(venue==='teahouse') {
           path('M-34 17H34M-25-18V17M25-18V17M-25-16H25',art,'station-metal');const filter=g();path('M-14-10H14L6 3H-6Z',filter,'station-paper');path('M-11 7H11L9 19H-8Z',art,'station-accent');
           animate(filter,[{transform:'rotate(-6deg) translateY(-2px)',offset:0},{transform:'rotate(5deg) translateY(3px)',offset:.4},{transform:'rotate(-2deg) translateY(0px)',offset:.75},{transform:'rotate(0deg)',offset:1}]);
-          const drop=g();path('M0-2Q-6 6 0 7Q6 6 0-2Z',drop,'station-leaf');animate(drop,[{opacity:0,transform:'translateY(-1px)',offset:0},{opacity:1,transform:'translateY(3px)',offset:.35},{opacity:0,transform:'translateY(10px)',offset:.75},{opacity:0,offset:1}]);
+          const drop=g('station-tea-drop');path('M0-2Q-6 6 0 7Q6 6 0-2Z',drop,'station-leaf');
+          animate(drop,[{opacity:0,transform:'translateY(-1px) scale(.5)',offset:0},{opacity:1,transform:'translateY(2px) scale(.8,1.2)',offset:.33},{opacity:1,transform:'translateY(7px) scale(1.35,.5)',offset:.46},{opacity:0,transform:'translateY(9px) scale(1.6,.35)',offset:.54},{opacity:0,offset:1}]);
+          const steam=g('station-tea-steam');
+          path('M-18 5Q-13 1-18-5T-16-15M17 6Q22 0 17-5T18-13',steam,'station-steam');
+          animate(steam,[{opacity:0,offset:0},{opacity:0,transform:'translateY(4px) scaleX(.6)',offset:.46},{opacity:1,transform:'translateY(-2px) scaleX(1)',offset:.67},{opacity:0,transform:'translateY(-12px) scaleX(1.16)',offset:1}]);
         } else {
           path('M-26 19H26M0 14V21',art,'station-metal');const orbit=g();svg('ellipse',{cx:0,cy:-3,rx:30,ry:13,class:'station-metal'},orbit);svg('ellipse',{cx:0,cy:-3,rx:14,ry:24,class:'station-line'},orbit);svg('circle',{cx:0,cy:-3,r:7,class:'station-accent'},orbit);
+          const satellite=g('station-orbit-moon',orbit);
+          svg('circle',{cx:0,cy:0,r:4.5,class:'station-marker'},satellite);
+          animate(satellite,Array.from({length:17},(_,i)=>{
+            const t=i/16,angle=t*2*Math.PI;
+            return {transform:'translate('+(30*Math.cos(angle)).toFixed(2)+'px,'+(-3+13*Math.sin(angle)).toFixed(2)+'px)',offset:t};
+          }),'steps(1,end)');
           animate(orbit,[{transform:'rotate(-9deg)',offset:0},{transform:'rotate(10deg)',offset:.48},{transform:'rotate(-3deg)',offset:.8},{transform:'rotate(0deg)',offset:1}]);
         }
       } else {
@@ -225,19 +264,19 @@
     function ensureFrame() { if(!frame && records.size && !destroyed)frame=view.requestAnimationFrame(run); }
     function run() { frame=0;update();ensureFrame(); }
     function update(override) {
-      if(destroyed)return;
+      if(destroyed||!records.size)return;
       const ctx=context(override),at=now(),cast=actors(),byId=new Map(cast.map(actor=>[actor.id,actor]));
       let obstacles;
-      const geometry=()=>obstacles===undefined ? (obstacles=blockedRects(cast)) : obstacles;
+      const geometry=()=>obstacles===undefined ? (obstacles=blockedRects(ctx,cast)) : obstacles;
       for(const record of records) {
-        if(quiet(ctx)) { cancel(record,true);continue; }
+        if(quiet(ctx)||record.roomId!==ctx.room?.id||record.roomKey!==ctx.roomKey) { cancel(record,true);continue; }
         if(record.phase==='fading') { if(at>=record.until)remove(record);continue; }
         const invalid=reason(record,ctx,byId);
         if(invalid) { cancel(record);continue; }
         if(record.phase==='waiting') {
           if(at>record.until) { counts.reasons['bridge-timeout']=(counts.reasons['bridge-timeout']||0)+1;remove(record);continue; }
           if(jointBridge(record.actor))continue;
-          const blocked=geometry(),anchor=mount(record.zone,blocked);if(!anchor){skip('occluded');remove(record);continue;}
+          const blocked=geometry(),anchor=mount(record.zone,ctx,blocked);if(!anchor){skip('occluded');remove(record);continue;}
           draw(record,anchor);blocked.push(anchor.bounds);
         } else {
           if(at>=record.until) {remove(record,true);continue;}
@@ -256,7 +295,7 @@
       const actor=detail.actor,ctx=context(),workZone=ACTIVITIES[actor?.session?.activity],actual=actor && physical(actor);
       if(!actor || actor.id!==detail.actorId || !Number.isFinite(detail.serial) || !point(detail.position) || !actual || !workZone)return skip('evidence');
       if(detail.zone!==workZone && detail.zone!=='stage')return skip('zone');
-      const record={actor,id:actor.id,serial:detail.serial,kind:detail.kind,activityKey:activityKey(actor),zone:workZone,venue:ctx.venue,theme:ctx.theme,artworkKey:ctx.artworkKey,scale:ctx.scale ?? actual.scale,position:{...detail.position},phase:'waiting',until:now()+BRIDGE_WAIT};
+      const record={actor,id:actor.id,serial:detail.serial,kind:detail.kind,activityKey:activityKey(actor),zone:workZone,venue:ctx.venue,theme:ctx.theme,artworkKey:ctx.artworkKey,roomId:ctx.room?.id,roomKey:ctx.roomKey,scale:ctx.scale ?? actual.scale,position:{...detail.position},phase:'waiting',until:now()+BRIDGE_WAIT};
       const invalid=reason(record,ctx);
       // A valid quiet arrival is consumed, never replayed after preferences
       // change. It may not bypass any identity or physical endpoint checks.
@@ -267,7 +306,7 @@
       if(invalid==='quiet')return skip('quiet');
       if(records.size>=2 || [...records].some(value=>value.zone===workZone) || now()-(stationTimes.get(workZone) ?? -Infinity)<STATION_INTERVAL || now()-lastStart<350)return skip('budget');
       records.add(record);
-      if(!jointBridge(actor)) {const anchor=mount(workZone);if(!anchor){remove(record);return skip('occluded');}draw(record,anchor);}
+      if(!jointBridge(actor)) {const anchor=mount(workZone,ctx);if(!anchor){remove(record);return skip('occluded');}draw(record,anchor);}
       ensureFrame();return true;
     }
     function destroy() { if(destroyed)return;destroyed=true;if(frame)view.cancelAnimationFrame(frame);frame=0;for(const record of records)remove(record);stationTimes.clear(); }

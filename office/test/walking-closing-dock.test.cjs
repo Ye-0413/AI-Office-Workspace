@@ -1,12 +1,13 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const Scene=require('../lib/scene-model.js');
 const source=fs.readFileSync(path.join(__dirname,'../renderer/app.js'),'utf8');
 const options=source.slice(source.indexOf('  function nextEntryCandidate('),source.indexOf('  function updateEntranceLane('));
 function harness(session={id:'child',parentId:'parent',status:'closed',closed:true,activity:'idle'}){
   const parent={id:'parent',helper:false,entryPending:false,position:{x:43,y:44},session:{id:'parent',status:'active',activity:'planning'}},child={id:'child',helper:true,entryPending:false,position:{x:48.3,y:84},navigation:null,session:{id:'child',parentId:'parent',status:'active',activity:'coding'}};
   const actors=new Map([[parent.id,parent],[child.id,child]]);
-  const context={cloneLedger:{parentChain:()=>[]},actors,attendance:{standby:[]},snapshot:{sessions:[parent.session,session]},deferredPhysicalScale:null,settings:{agentScale:1,sceneVenue:'workshop'},currentPage:{requestedScale:1},seats:new Map(),uniformScale:.4,actorFootprints:new Map(),CLOCK_RESERVED:[],
-    Scene:require('../lib/scene-model.js'),hasBodyActivity:s=>s.status==='active'&&s.activity!=='idle',
+  const context={cloneLedger:{parentChain:()=>[]},actors,attendance:{standby:[]},snapshot:{sessions:[parent.session,session]},deferredPhysicalScale:null,settings:{agentScale:1,sceneVenue:'workshop'},currentPage:{requestedScale:1},seats:new Map(),uniformScale:.4,actorFootprints:new Map(),wallReserved:Scene.CLOCK_RESERVED,
+    Scene,hasBodyActivity:s=>s.status==='active'&&s.activity!=='idle',
     destroyed:false,fitting:false,quietSprites:()=>false,trafficWaiters:new Map(),traffic:{state:()=>({queued:0,activeMoves:[]})},
     cloneBusy:a=>['splitting','returning','absorbing'].includes(a.clonePhase),
     cloneAncestor:a=>a===child?actors.get('parent'):null,pinnedDockIds:()=>new Set(),currentPosition:a=>a.position,endpointParent:()=>null,canYieldAtStation:(a,pinned)=>!pinned.has(a.id)};

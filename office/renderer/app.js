@@ -25,8 +25,8 @@
   const archivedTurns = new Map();
   // Older observation bridges without roomDesign retain their legacy room.
   // Current native settings explicitly supply daily rotation by default.
-  const settingsDefaults = { rain: false, night: false, sceneTime: 'auto', sceneVenue: 'workshop', sceneTheme: 'auto', sceneWeather: 'auto', roomDesign: 'legacy', agentAppearance: 'mixed', avatarStyle: 'pixel', agentScale: 1, wallDisplay: 'original', reducedMotion: false, lowPower: false, idleVisitor: true, sound: false, selectedProject: '', language: 'zh' };
-  let settings = { ...settingsDefaults };
+  const settingsDefaults = { workspaceView: 'office', jarvisPalette: 'auto', rain: false, night: false, sceneTime: 'auto', sceneVenue: 'workshop', sceneTheme: 'auto', sceneWeather: 'auto', roomDesign: 'legacy', agentAppearance: 'mixed', avatarStyle: 'pixel', agentScale: 1, wallDisplay: 'original', reducedMotion: false, lowPower: false, idleVisitor: true, sound: false, selectedProject: '', language: 'zh' };
+  let settings = { ...settingsDefaults, workspaceView:'jarvis' };
   let deferredPhysicalScale = null;
   const sizeStability = window.OfficeSizeStability.create({ requestedScale: settings.agentScale });
   let settingsRequest = 0;
@@ -64,7 +64,7 @@
   let doorTimer = 0;
   let snapshot = { mode: 'live', now: Date.now(), sessions: [], connections: [] };
   let nativeWindowHidden = false;
-  function sceneHidden() { return document.hidden || nativeWindowHidden; }
+  function sceneHidden() { return document.hidden || nativeWindowHidden || settings.workspaceView === 'jarvis'; }
   let selectedProject = '';
   let roomSelectionExplicit = false;
   let selectedSession = '';
@@ -122,6 +122,11 @@
     onSelectTheme: (id,meta) => { venueStage?.update({ ...sceneContext(), theme: id, instant: meta?.source === 'keyboard' }); return saveSettings({ sceneTheme: id }); }, onSelectWeather: id => saveSettings({ sceneWeather: id }), onInteraction: payload => { themeEnvironment?.trigger(payload); social?.trigger(payload); } });
 
   office.dataset.festivals = String(Boolean(festivalStage));
+  const jarvis = window.OfficeJarvisView.create({ office, save: saveSettings,
+    attention: () => jumpAttention() });
+  function updateJarvis() {
+    jarvis.update({ snapshot, attendance, settings, language, reducedMotion: reduced(), obscured: document.hidden || nativeWindowHidden });
+  }
 
   function updateRoomSigns() {
     for (const label of world.querySelectorAll('[data-zone-label]')) {
@@ -137,6 +142,7 @@
   }
   function commitRoomArtwork(art) {
     const room=art.layout||null;
+    if (settings.workspaceView === 'jarvis') return false;
     if ((room?.id||'legacy')===(activeRoom?.id||'legacy')) return true;
     // Finish finite physical journeys before replacing their floor. Room
     // relocation changes scenery geometry, never observed work or identity.
@@ -145,7 +151,8 @@
     const nextLayout=room?BaseWalkingLayout.forScene(nextScene):BaseWalkingLayout;
     const cast=[...actors.values()].map(a=>a.session);
     let fitted;
-    try { fitted=(nextLayout.layoutAdaptiveWalking || nextLayout.layoutFullSizeWalking)(cast,{passThrough:true,requestedScale:settings.agentScale,footprints:actorFootprints,reservedRects:CLOCK_RESERVED});
+    try { fitted=(nextLayout.layoutAdaptiveWalking || nextLayout.layoutFullSizeWalking)(cast,{passThrough:true,requestedScale:settings.agentScale,footprints:actorFootprints,reservedRects:wallReserved,
+      designIds:settings.avatarStyle==='pixel'?new Map(cast.map(s=>[s.id,companionFor(s)?.id])):undefined});
       if (fitted.overflowIds?.length) return false;
     }
     catch (error) {
@@ -187,6 +194,11 @@
       return en ? canonical[1] : canonical[0];
     }
     if (!session) return phrase;
+    const spec = Scene.activitySpec(session);
+    if (spec.stale) return en ? 'Signal lost' : '信号中断';
+    if (spec.closed) return en ? 'Ended' : '会话已结束';
+    if (session.activity === 'error') return en ? 'Error' : '遇到问题';
+    if (Scene.needsAttention(session)) return /审批|approval/i.test(phrase) ? en ? 'Approval needed' : '等待审批' : en ? 'Waiting for you' : '等你回复';
     if (/一个工具出了问题|One tool had a problem/.test(phrase)) return en ? 'Tool error' : '工具出错';
     if (/这次工具已中断|This tool was interrupted/.test(phrase)) return en ? 'Tool interrupted' : '工具已中断';
     if (/这次工具返回成功|This tool returned successfully/.test(phrase)) return en ? 'Tool succeeded' : '工具返回成功';
@@ -197,11 +209,6 @@
         : /翻阅|read/.test(phrase) ? ['刚读取资料', 'Just read'] : ['刚执行工具', 'Just ran a tool'];
       return recent[en ? 1 : 0];
     }
-    const spec = Scene.activitySpec(session);
-    if (spec.stale) return en ? 'Signal lost' : '信号中断';
-    if (spec.closed) return en ? 'Ended' : '会话已结束';
-    if (session.activity === 'error') return en ? 'Error' : '遇到问题';
-    if (Scene.needsAttention(session)) return /审批|approval/i.test(phrase) ? en ? 'Approval needed' : '等待审批' : en ? 'Waiting for you' : '等你回复';
     const activity = {
       reading: ['读资料', 'Reading'], searching: ['检索中', 'Searching'], planning: ['思考中', 'Thinking'],
       coding: ['写代码', 'Coding'], designing: ['设计中', 'Designing'], building: ['构建中', 'Building'],
@@ -216,9 +223,10 @@
     if (element.dataset?.sessionId && /(?:^|\s)actor-state(?:\s|$)/.test(element.className || '')) {
       const session = actors.get(element.dataset.sessionId)?.session || snapshot.sessions.find(session => session.id === element.dataset.sessionId);
       next = element.dataset.standby === 'true' ? language === 'en' ? 'Standby' : '待机' : nameplateState(session, next);
+      if (element.textContent !== next) element.dataset.long = String(next.length > 14);
     }
     if (element.id === 'today-total' && typeof numberFlip !== 'undefined' && numberFlip) numberFlip.update(element, next);
-    else element.textContent = next;
+    else if (element.textContent !== next) element.textContent = next;
   }
   function applyLanguage() {
     document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN';
@@ -296,7 +304,11 @@
     catch (error) { showError(error); return null; }
   }
   function persona(session) { return window.OfficeAgentPersona.forSession(session); }
-  function displayName(session) { const p = persona(session); return language === 'en' ? p.aliasEn : p.aliasZh; }
+  function displayName(session) {
+    if (globalThis.OfficeJarvisView && settings.workspaceView === 'jarvis') return jarvis.identity(session);
+    const p = persona(session);
+    return language === 'en' ? p.aliasEn : p.aliasZh;
+  }
   function zoneName(zone) { return zone === 'stage' ? (language === 'en' ? 'All-agent floor' : '全员席位') : (activeRoom&&window.OfficeRoomDesigns.zoneLabel(activeRoom.id,zone,language)) || window.OfficeVenues?.zoneLabel(settings.sceneVenue, zone, language) || tr(Scene.ZONES[zone]?.name || ''); }
   function cloneSummary(session) { return I18n.t(language, 'family.clonesSummary', cloneLedger.stats(session.id)); }
   function archiveCount() { return selectedProject === Scene.ALL_ROOMS ? Math.min(3, [...archivedTurns.values()].reduce((sum, count) => sum + count, 0)) : archivedTurns.get(selectedProject) || 0; }
@@ -304,7 +316,7 @@
   function reduced() { return settings.reducedMotion || mediaReduce.matches; }
   function quietSprites() { return reduced() || settings.lowPower || sceneHidden(); }
   function setPose(actor) {
-    const performanceSession = actor.visualWorkActivity ? { ...actor.session, activity: actor.visualWorkActivity } : actor.session;
+    const performanceSession = actor.visualWorkActivity && !actor.spec.stale && !Scene.needsAttention(actor.session) ? { ...actor.session, activity: actor.visualWorkActivity } : actor.session;
     const walking = Boolean(actor.motion) || actor.node.dataset.walking === 'true';
     const hidden = sceneHidden() || actor.entryPending;
     const standby = actor.node.dataset.standby === 'true';
@@ -350,6 +362,13 @@
       if (!actors.has(session.id)) candidates.push({ id: session.id, session, helper: Boolean(session.parentId), entryPending: true });
     }
     const staged = candidates.find(actor => actor.stagedEntry);
+    // The portal schedule can create siblings in a different order from the
+    // observed snapshot. Only one has a proved route from its actual parent.
+    // Prefer it in the pump without changing the next solve or a staged entry.
+    if (!incoming && !staged && currentPage.openingProof) {
+      const index = candidates.findIndex(actor => actor.helper && actor.id === currentPage.openingProof.childId);
+      if (index > 0) candidates.unshift(...candidates.splice(index, 1));
+    }
     const ordered = staged ? [staged] : candidates;
     for (const actor of ordered) {
       const session = sessions?.get(actor.id) || actor.session;
@@ -577,7 +596,8 @@
     const observedById = new Map(snapshot.sessions.map(session => [session.id, session]));
     for (const [child, parent] of closingPairs) { pinned.add(child); pinned.add(parent); }
     return { passThrough: true, allowTransfers: transferAvailable(incoming), transferEligibleIds: transferEligible(incoming), requestedScale: deferredPhysicalScale ?? settings.agentScale, maximumScale: deferredPhysicalScale ?? currentPage.scaleCeiling, residentIds: new Set(actors.keys()), venue: settings.sceneVenue, footprints: actorFootprints, reservedRects: wallReserved, previousSeats: seats, previousScale: uniformScale, previousRequestedScale: currentPage.requestedScale,
-      closingDockPairs: closingPairs, openingDockPairs: openingDockPairs(incoming), finiteExitIds: new Set(exiting),
+      designIds: settings.avatarStyle === 'pixel' ? new Map(incoming.map(s => [s.id, companionFor(s)?.id])) : undefined,
+      refit: Boolean(currentPage.refit), closingDockPairs: closingPairs, openingDockPairs: openingDockPairs(incoming), finiteExitIds: new Set(exiting),
       // A settled absent ancestor has no ordinary station route. A first late
       // descendant, its real holding walk, and fresh work keep their own owners.
       fixedHoldingIds: new Set([...actors.values()].filter(actor => !actor.entryPending && actor.holdingFamily
@@ -600,10 +620,13 @@
     const count = [...actors.values()].filter(actor => actor.entryPending).length;
     const recent = snapshot.sessions.reduce((latest, session) => Math.max(latest, Scene.timestamp(session.lastEventAt)), 0);
     const signal = recent ? tr(timeAgo(recent)) : '';
-    $('signal-summary').textContent = signal;
+    const signalNode = $('signal-summary');
+    if (signalNode.textContent !== signal) signalNode.textContent = signal;
     const summary = $('room-summary');
-    if (summary.dataset.baseSummary) summary.textContent = summary.dataset.baseSummary
-      + (count ? ' · ' + (language === 'en' ? count + ' entering the room' : count + ' 位正在入场') : '');
+    if (summary.dataset.baseSummary) {
+      const caption = summary.dataset.baseSummary + (count ? ' · ' + (language === 'en' ? count + ' entering the room' : count + ' 位正在入场') : '');
+      if (summary.textContent !== caption) summary.textContent = caption;
+    }
   }
   function actorGeometry(actor) { return { helper: actor.helper, uniformScale, layoutMode: currentPage.layoutMode, footprint: physicalFootprints.get(actor.id) }; }
   function walkingRoute(from, to, actor) {
@@ -653,7 +676,9 @@
         const button = element('button', 'actor-button'), body = element('span', 'character-body');
         const { plate, title, relation: relationNode, subline, provider: providerNode, state } = createActorPlate(session);
         title.textContent = name; relationNode.textContent = relation;
-        providerNode.textContent = provider; providerNode.dataset.provider = String(session.provider).toLowerCase();
+        providerNode.textContent = provider; providerNode.dataset.long = String(provider.length > 13);
+        relationNode.dataset.long = String(relation.length > 14);
+        providerNode.dataset.provider = String(session.provider).toLowerCase();
         const badge = element('span', 'family-badge', badgeText);
         badge.dataset.helper = String(Boolean(session.parentId)); badge.setAttribute('aria-hidden', 'true');
         plate.append(badge);
@@ -662,6 +687,7 @@
         footprint = { left: 0, right: 0, top: 0, bottom: 0 };
         for (const label of labels) {
           state.textContent = nameplateState(session, label);
+          state.dataset.long = String(state.textContent.length > 14);
           for (const part of [body, plate, ...plate.children, ...subline.children]) {
             const rect = part.getBoundingClientRect();
             // display:none descendants have a viewport-zero rect, not a
@@ -1127,7 +1153,14 @@
   function requestStation(actor, seat, urgent = false) {
     actor.target = seat;
     if (transferOwner?.cast.has(actor.id)) return;
-    if (actor.entryPending || actor.departing || actor.holdingFamily || actor.spec.stale) return;
+    if (actor.entryPending) {
+      // A cancelled retirement can reclaim a queued newcomer's previous dock.
+      // Release only the hidden request so the pump can stage the new target.
+      // A visible entry already owns its leg and retargets after arrival.
+      if (actor.stagedEntry && actor.navigation?.target && Scene.distance(actor.navigation.target, seat) > .0005) cancelAction(actor);
+      return;
+    }
+    if (actor.departing || actor.holdingFamily || actor.spec.stale) return;
     if (['entry', 'return', 'absorb', 'exit'].includes(actor.navigation?.kind)) return;
     const currentTarget = actor.navigation?.target || actor.position;
     // Match the allocator's <.001 per-axis endpoint proof; a tiny real
@@ -1167,7 +1200,10 @@
       actor.delays.add(pending);
     });
   }
-  function say(actor, phrase, duration = 2300) {
+  function say(actor, phrase, duration = 2300, ambient = false) {
+    // A roomful of simultaneous greetings covers other residents' labels.
+    // Keep explicit interactions and action results, even on a small display.
+    if (ambient && (quietSprites() || (actor.id !== selectedSession && (office.dataset.dense === 'true' || innerWidth <= 1080 || innerHeight <= 607)))) return;
     text(actor.bubble, phrase);
     actor.bubble.style.transform = 'translateX(-50%)';
     const bounds = actor.bubble.getBoundingClientRect();
@@ -1199,7 +1235,11 @@
     if (!owner || owner.motion !== actor.motion || owner.serial !== actor.serial) return;
     const time = Number(owner.motion.currentTime);
     const sample = owner.plan.sampleAt(Number.isFinite(time) ? time : 0);
-    actor.performance?.locomotion?.({ owner: owner.motion, distanceWorld: sample.pathDistance, speedWorld: sample.worldSpeed, scale: uniformScale });
+    const leg = owner.plan.segments[sample.segmentIndex];
+    const from = owner.plan.vertices[leg.fromIndex].point, to = owner.plan.vertices[leg.toIndex].point;
+    const bodyScale = actor.helper ? uniformScale * helperScale * window.OfficeSizeStability.CLONE_RATIO * window.OfficeSizeStability.CLONE_FRAME_RATIO : uniformScale;
+    actor.performance?.locomotion?.({ owner: owner.motion, distanceWorld: sample.pathDistance, speedWorld: sample.worldSpeed, scale: uniformScale,
+      bodyScale, directionX: (to.x - from.x) * 12.8 / leg.length, directionY: (to.y - from.y) * 7.2 / leg.length });
   }
   function ensureMotionTicker() {
     if (frameTimer || destroyed || sceneHidden() || ![...actors.values()].some(actor => actor.motion)) return;
@@ -1211,7 +1251,6 @@
         if (actor.motion) {
           syncWalkingGait(actor);
           endpointParent(actor);
-          actor.node.style.zIndex = '10';
           moving = true;
         } else if (actor.endpointOverlap && actors.get(actor.endpointOverlap.parentId)?.motion) endpointParent(actor);
       }
@@ -1326,7 +1365,7 @@
       const problem = settings.avatarStyle === 'pixel' && plan.phase === 'cue/tool-failure';
       addEffect(problem ? 'problem' : 'reply', actor.position);
     } else if (actor.lastPhase && actor.lastPhase !== plan.phase && !quietSprites() && Date.now() - (actor.lastChatter || 0) > 12000) {
-      say(actor, plan.caption, 1800);
+      say(actor, plan.caption, 1800, true);
       actor.lastChatter = Date.now();
     }
     actor.lastPhase = plan.phase;
@@ -1416,7 +1455,7 @@
     finishAtStation(actor);
     actualArrival(actor, seat, serial, navigation.kind);
     const phrase = { library: '找找这里的线索', board: '把思路理一理', desk: '开始动手', bench: '看看运行结果', front: '需要你看一下', sofa: '等下一项工作' }[seat.zone];
-    if (phrase && actor.lastZone !== seat.zone) say(actor, phrase, actor.session.activity === 'waiting-user' ? 4500 : 1900);
+    if (phrase && actor.lastZone !== seat.zone) say(actor, phrase, actor.session.activity === 'waiting-user' ? 4500 : 1900, true);
     actor.lastZone = seat.zone;
     if (Scene.distance(actor.target, seat) > .0005) requestStation(actor, actor.target);
     queueNavigation(); queueTraffic();
@@ -1492,12 +1531,14 @@
   // Body cues add onto whatever the body is doing and own no route or clock.
   function bodyCue(actor, kind, direction = 0) {
     if (quietSprites() || !actor?.body?.animate || actor.departing || actors.get(actor.id) !== actor) return;
+    const model = globalThis.OfficeAvatarPerformanceModel;
+    if (model && !model.allowsCue(model.priorityFor(actor.session, { stale: actor.spec.stale }), kind)) return;
     const cue = kind === 'glance' ? direction && { duration: 1200, frames: leanFrames(direction) } : BODY_CUES[kind];
     if (!cue) return;
     actor.bodyCue?.cancel();
     if (kind !== 'hop' && actor.performance?.cue?.(kind, { direction })) return;
     const motion = actor.body.animate(cue.frames, { duration: cue.duration, composite: 'add' });
-    actor.bodyCue = motion;
+    actor.bodyCue = motion; actor.bodyCueKind = kind;
     motion.finished.catch(() => {}).finally(() => { if (actor.bodyCue === motion) actor.bodyCue = null; });
 
   }
@@ -1739,10 +1780,19 @@
     actor.node.dataset.attention = String(Scene.needsAttention(session));
     actor.node.dataset.error = String(session.activity === 'error');
     actor.node.dataset.stale = String(Boolean(spec.stale));
+    if (actor.bodyCue) {
+      const model = globalThis.OfficeAvatarPerformanceModel;
+      if (!model.allowsCue(model.priorityFor(session, { stale: spec.stale }), actor.bodyCueKind)) actor.bodyCue.cancel();
+    }
+    if ((spec.stale || Scene.needsAttention(session)) && actor.node.dataset.reaction === 'true') {
+      actor.node.dataset.reaction = 'false';
+      clearTimeout(actor.bubbleTimer);
+      actor.bubble.dataset.show = 'false';
+    }
     actor.node.dataset.selected = String(session.id === selectedSession);
     actor.provider.dataset.provider = String(session.provider).toLowerCase();
-    actor.title.textContent = displayName(session);
-    actor.title.title = actor.title.textContent;
+    const name = displayName(session);
+    if (actor.title.textContent !== name) actor.title.textContent = actor.title.title = name;
     const family = familyGraph.info.get(session.id);
     const parent = familyGraph.byId.get(session.parentId) || actors.get(session.parentId)?.session;
     const rootId = cloneLedger.rootFor(session.id) || (family ? family.rootId : session.id);
@@ -1757,11 +1807,16 @@
     const foldedCount = session.parentId ? 0 : foldedClonesByRoot.get(session.id) || 0;
     actor.node.dataset.foldedClones = String(foldedCount);
     const foldedLabel = foldedCount ? foldedCloneLabel(foldedCount) : '';
-    actor.relation.textContent = foldedLabel || nameplateRelation(session, parent, office.dataset.nameplateMode || 'full');
+    const relation = foldedLabel || nameplateRelation(session, parent, office.dataset.nameplateMode || 'full');
+    if (actor.relation.textContent !== relation) {
+      actor.relation.textContent = relation;
+      actor.relation.dataset.long = String(relation.length > 14);
+    }
     actor.node.dataset.hasRelation = String(Boolean(actor.relation.textContent));
     const fullRelation = [nameplateRelation(session, parent), foldedLabel].filter(Boolean).join(' · ');
     actor.relation.title = fullRelation + (session.parentId ? '' : ' · ' + I18n.t(language, 'family.clonesHint'));
     text(actor.provider, (session.provider === 'claude-code' ? 'Claude' : Scene.providerName(session.provider)).replace(/ \(experimental\)$/, ''));
+    actor.provider.dataset.long = String(actor.provider.textContent.length > 13);
     actor.provider.title = Scene.providerName(session.provider);
     const lifecycle = lifecycleCaption(actor);
     if (lifecycle) text(actor.state, lifecycle);
@@ -1770,13 +1825,13 @@
     if (actor.yielding) transitCaption(actor, true);
     if (trafficWaiters.has(actor.id)) transitCaption(actor);
     actor.standbyAnimation?.update({ standby: actor.node.dataset.standby === 'true', hidden: sceneHidden() || actor.entryPending, reducedMotion: reduced(), lowPower: settings.lowPower, walking: Boolean(actor.motion) || actor.node.dataset.walking === 'true', departing: actor.departing, attention: Scene.needsAttention(session), stale: spec.stale });
-    actor.button.setAttribute('aria-label', displayName(session) + ' · ' + Scene.providerName(session.provider) + ' · ' + String(session.title || tr('未命名任务')) + ' · ' + fullRelation + '，' + tr(spec.label) + '。' + tr('单击查看详情，双击打招呼。'));
+    actor.button.setAttribute('aria-label', name + ' · ' + Scene.providerName(session.provider) + ' · ' + String(session.title || tr('未命名任务')) + ' · ' + fullRelation + '，' + tr(spec.label) + '。' + tr('单击查看详情，双击打招呼。'));
     actor.button.setAttribute('aria-pressed', String(session.id === selectedSession));
   }
   async function react(actor) {
     if (actor.entryPending || actor.navigation || actor.motion || actor.departing || actor.spec.stale || cloneBusy(actor) || actor.holdingFamily) return;
-    if (actor.session.activity === 'waiting-user' || actor.session.activity === 'error') {
-      say(actor, '请回原工具看一下', 3000);
+    if (Scene.needsAttention(actor.session)) {
+      say(actor, language === 'en' ? 'Check the original tool' : '请回原工具看一下', 3000);
       selectSession(actor.id);
       return;
     }
@@ -1977,7 +2032,15 @@
   }
   function renderHelperLinks() {
     const layer = $('helper-links');
-    const fragments = document.createDocumentFragment();
+    const previous = new Map([...layer.children].map(line => [line.dataset.childId, line]));
+    const points = new Map();
+    const foot = actor => {
+      if (!points.has(actor)) points.set(actor, currentPosition(actor));
+      return points.get(actor);
+    };
+    // Read all moving feet before changing any line styles. Each link belongs
+    // to the actual observed child, including during a nested handoff.
+    const links = [];
     for (const actor of actors.values()) {
       if (!actor.session.parentId || actor.entryPending) continue;
       const family = familyGraph.info.get(actor.id);
@@ -1986,22 +2049,29 @@
       const parent = cloneLedger.parentChain(actor.id).map(id => actors.get(id))
         .find(candidate => candidate && candidate !== actor && !candidate.departing);
       if (!parent || parent.entryPending || parent.departing || actor.departing) continue;
-      const childPoint = currentPosition(actor);
-      const parentPoint = currentPosition(parent);
+      links.push({actor, parent, family, childPoint: foot(actor), parentPoint: foot(parent)});
+    }
+    for (const {actor, parent, family, childPoint, parentPoint} of links) {
       const ax = parentPoint.x * 12.8;
       const ay = parentPoint.y * 7.2 + 2;
       const bx = childPoint.x * 12.8;
       const by = childPoint.y * 7.2 + 2;
-      const line = element('span', 'helper-thread');
-      line.dataset.parentId = parent.id;
-      line.dataset.childId = actor.id;
-      line.dataset.selected = String(selectedSession === actor.id || selectedSession === parent.id);
-      line.style.setProperty('--family-color', paletteRegistry.forRoot(cloneLedger.rootFor(actor.id) || family?.rootId || actor.id).color);
-      line.style.width = Math.hypot(bx - ax, by - ay) + 'px';
-      line.style.transform = 'translate(' + ax + 'px,' + ay + 'px) rotate(' + Math.atan2(by - ay, bx - ax) + 'rad)';
-      fragments.append(line);
+      const line = previous.get(actor.id) || element('span', 'helper-thread');
+      previous.delete(actor.id);
+      const selected = String(selectedSession === actor.id || selectedSession === parent.id);
+      if (line.dataset.parentId !== parent.id) line.dataset.parentId = parent.id;
+      if (line.dataset.selected !== selected) line.dataset.selected = selected;
+      const color = paletteRegistry.forRoot(cloneLedger.rootFor(actor.id) || family?.rootId || actor.id).color;
+      if (line.style.getPropertyValue('--family-color') !== color) line.style.setProperty('--family-color', color);
+      const segment = [ax, ay, bx, by].join(',');
+      if (actor.drawnLink !== segment || !line.isConnected) {
+        line.style.width = Math.hypot(bx - ax, by - ay) + 'px';
+        line.style.transform = 'translate(' + ax + 'px,' + ay + 'px) rotate(' + Math.atan2(by - ay, bx - ax) + 'rad)';
+        actor.drawnLink = segment;
+      }
+      if (!line.isConnected) { line.dataset.childId = actor.id; layer.append(line); }
     }
-    layer.replaceChildren(fragments);
+    for (const obsolete of previous.values()) obsolete.remove();
   }
   function updateProps() {
     if (propsPending || destroyed) return;
@@ -2033,7 +2103,8 @@
     renderHelperLinks();
     if (!restoreFocus || !hadFocus) return;
     const preferred = previous?.node?.isConnected ? previous.node : actors.get(previous?.id)?.button;
-    const target = preferred && !preferred.disabled && preferred.getClientRects().length ? preferred : !$('roster-button').hidden ? $('roster-button') : $('settings-button');
+    const target = preferred && !preferred.disabled && preferred.getClientRects().length ? preferred
+      : settings.workspaceView === 'jarvis' ? $('j-roster') : !$('roster-button').hidden ? $('roster-button') : $('settings-button');
     target.focus({ preventScroll: true });
   }
   function selectSession(id, { returnFocus } = {}) {
@@ -2059,6 +2130,9 @@
     $('inspect-provider').dataset.provider = String(session.provider).toLowerCase();
     text($('inspect-provider'), Scene.providerName(session.provider));
     $('inspect-nickname').textContent = displayName(session);
+    if (globalThis.OfficeJarvisView && settings.workspaceView === 'jarvis') {
+      $('inspect-provider').textContent = displayName(session);
+    }
     const personality = persona(session);
     $('inspect-persona-name').textContent = displayName(session);
     $('inspect-persona-trait').textContent = language === 'en' ? personality.traitEn : personality.traitZh;
@@ -2084,7 +2158,8 @@
     text($('inspect-action-note'), Scene.needsAttention(session) ? '请回到 ' + Scene.providerName(session.provider) + ' 回答或处理审批。' : spec.stale ? '身份和末次状态已保留；信号中断不代表任务结束。' : '此按钮打开 Finder。任务与对话请回到原工具查看。');
     text($('inspect-source'), sourceName(session.evidence && session.evidence.source));
     text($('inspect-confidence'), confidenceName(session.evidence && session.evidence.confidence));
-    text($('inspect-animation'), Director.plan(session, { now: Date.now(), language }).detail); globalThis.OfficeStateExplanation?.render($('inspect-explanation'), session, { language, now: Date.now() });
+    const manifestation = globalThis.OfficeJarvisState && settings.workspaceView === 'jarvis' && window.OfficeJarvisState.describe(session, language);
+    text($('inspect-animation'), manifestation?.label || Director.plan(session, { now: Date.now(), language }).detail); globalThis.OfficeStateExplanation?.render($('inspect-explanation'), session, { language, now: Date.now() });
     text($('inspect-session-id'), 'Task ID: ' + String(session.sessionId || session.id) + (session.subagentId ? ' · Agent ID: ' + session.subagentId : ''));
     const events = Array.isArray(session.events) ? session.events.slice(-8).reverse() : [];
     const fragment = document.createDocumentFragment();
@@ -2101,7 +2176,11 @@
     if (!events.length) fragment.append(element('li', '', '尚无可显示的活动记录'));
     $('inspect-events').replaceChildren(fragment);
   }
-  function renderConnections() {
+  function renderConnections(force = false) {
+    const watching = snapshot.connections.filter((item) => item.watching).length;
+    text($('connection-count'), watching);
+    $('connections-button').setAttribute('aria-label', '连接 AI 工具，' + watching + ' 个正在观察');
+    if (force !== true && $('connections-dialog').open === false) return;
     const fragment = document.createDocumentFragment();
     const query = $('provider-search').value.trim().toLowerCase();
     for (const provider of providerIds) {
@@ -2128,9 +2207,6 @@
       fragment.append(row);
     }
     $('provider-connections').replaceChildren(fragment);
-    const watching = snapshot.connections.filter((item) => item.watching).length;
-    text($('connection-count'), watching);
-    $('connections-button').setAttribute('aria-label', '连接 AI 工具，' + watching + ' 个正在观察');
   }
   function renderRoster() {
     const sessions = snapshot.sessions.filter((session) => !Scene.isClosed(session) && Scene.inRoom(session, selectedProject));
@@ -2181,7 +2257,8 @@
       const parent = familyGraph.byId.get(session.parentId);
       if (parent) { const relation = element('span','roster-relation'); relation.textContent = '↳ ' + I18n.t(language,'identity.parent',{name:displayName(parent)}); copy.append(relation); }
       else if (!session.parentId) { const relation = element('span','roster-relation'); relation.textContent = cloneSummary(session); relation.title = I18n.t(language, 'family.clonesHint'); copy.append(relation); }
-      row.append(copy, element('span', 'roster-state', (attendance.retired.includes(session.id) || restedClones.has(session.id) ? tr(spec.stale ? '信号中断 · 保留在名单' : session.parentId ? '分身暂歇' : '门外休息') : tr(spec.label)) + ' →'));
+      const state = settings.workspaceView === 'jarvis' ? window.OfficeJarvisState.describe(session, language).label : (attendance.retired.includes(session.id) || restedClones.has(session.id) ? tr(spec.stale ? '信号中断 · 保留在名单' : session.parentId ? '分身暂歇' : '门外休息') : tr(spec.label));
+      row.append(copy, element('span', 'roster-state', state + ' →'));
       row.addEventListener('click', () => { $('roster-dialog').close(); selectSession(session.id, { returnFocus: $('roster-button') }); });
       fragment.append(row);
     }
@@ -2228,8 +2305,21 @@
     traffic = makeTraffic();
     reflowPending = true;
   }
+  // Only reuse a completed geometric solution. Navigation, retirements,
+  // transfers and live clone docks always need their normal physical proofs.
+  function settledLayoutKey(cast) {
+    if (reflowPending || fitting || transferOwner || layoutRefreshRequested || blockedTraffic || trafficWaiters.size
+      || currentPage.layoutDeferred || currentPage.transitionDeferred || currentPage.transferCertificate
+      || seats.size !== actors.size || seats !== currentPage.seats) return null;
+    for (const actor of actors.values()) {
+      if (transferPhysicalOwner(actor) || actor.pendingStation || actor.retireRequested || actor.departing
+        || actor.holdingFamily || actor.completing || actor.endpointOverlap || !transferSamePoint(actor.position, seats.get(actor.id))) return null;
+    }
+    return JSON.stringify([activeRoom?.id, wallReserved, uniformScale, helperScale, settings.avatarStyle,
+      transferSemanticKey(cast)]);
+  }
   function render() {
-    syncWallDisplay();
+    if (settings.workspaceView !== 'jarvis') syncWallDisplay();
     if (deferredPhysicalScale !== null && !hasFiniteClone() && !cloneAwaitingReturn()) {
       deferredPhysicalScale = null;
       cancelPhysicalRoutes();
@@ -2268,9 +2358,25 @@
     // this one floor. Saved filters from older builds cannot hide live bodies.
     rooms = Scene.roomsFor(snapshot.sessions);
     selectedProject = Scene.ALL_ROOMS; roomSelectionExplicit = false;
-    $('project-select').replaceChildren(element('option', 'project-option', language === 'en' ? 'All agents · one floor' : '全体 Agent · 同一层'));
-    $('project-select').firstElementChild.value = Scene.ALL_ROOMS;
-    $('project-select').value = Scene.ALL_ROOMS;
+    if (settings.workspaceView === 'jarvis') {
+      updateJarvis();
+      renderConnections();
+      if ($('roster-dialog').open) renderRoster();
+      renderInspector();
+      const next = new Set(snapshot.sessions.filter(Scene.needsAttention).map(s=>s.id));
+      for (const session of snapshot.sessions) if (next.has(session.id) && !previousAttention.has(session.id)) {
+        text($('announcer'), I18n.t(language,'announce.attention',{provider:Scene.providerName(session.provider),title:session.title || '任务'}));
+      }
+      previousAttention = next;
+      return;
+    }
+    const projectSelect = $('project-select');
+    const projectLabel = language === 'en' ? 'All agents · one floor' : '全体 Agent · 同一层';
+    if (projectSelect.firstElementChild?.textContent !== projectLabel) {
+      projectSelect.replaceChildren(element('option', 'project-option', projectLabel));
+      projectSelect.firstElementChild.value = Scene.ALL_ROOMS;
+      projectSelect.value = Scene.ALL_ROOMS;
+    }
     $('room-switcher').hidden = true;
     const allBodies = attendance.present.filter(session => !restedClones.has(session.id) || hasBodyActivity(session));
     const compactIds = $('show-all-helpers').checked ? new Set()
@@ -2296,14 +2402,20 @@
     physicalFootprints = WalkingLayout.scaleHelperFootprints(presentBodies.concat(retiringBodies), actorFootprints, helperScale);
     currentPage.scaleCeiling = sizeStability.maximum();
     if (transferOwner && !transferValid(transferOwner, layoutBodies)) revokeTransfer('snapshot-or-geometry', null, false);
+    const layoutKey = !transferOwner && !retiringBodies.length && deferredPhysicalScale === null
+      && !hasFiniteClone() && !cloneAwaitingReturn() ? settledLayoutKey(layoutBodies) : null;
     if (transferOwner) currentPage = { ...currentPage, visible: presentBodies };
+    else if (layoutKey && layoutKey === currentPage.settledKey) {
+      // Still reconcile new tool evidence, labels, waits and activity clocks.
+      currentPage.visible = presentBodies.filter(session => seats.has(session.id));
+    }
     else {
       // Retirees have already released their stationary docks but their real
       // bodies still need the old physical size to reach the door. Growing
       // the remaining cast first can invalidate an exiting source near the
       // viewport edge before depart() even creates its motion owner.
       const heldPhysicalScale = deferredPhysicalScale ?? (exitingMains.size || hasFiniteClone() || cloneAwaitingReturn() ? uniformScale : null);
-      const options = { ...sceneOptions(layoutBodies, finiteExitIds(presentBodies)),
+      const options = { ...sceneOptions(layoutBodies, exitingMains),
         previousHelperScale: helperScale,
         ...(heldPhysicalScale !== null ? { requestedScale: settings.agentScale, physicalScale: heldPhysicalScale, maximumScale: heldPhysicalScale, footprints: physicalFootprints } : {}) };
       try { currentPage = WalkingLayout.layoutAdaptiveWalking && heldPhysicalScale === null ? WalkingLayout.layoutAdaptiveWalking(layoutBodies, options) : WalkingLayout.layoutFullSizeWalking(layoutBodies, options); }
@@ -2334,6 +2446,7 @@
       physicalFootprints = WalkingLayout.scaleHelperFootprints(presentBodies.concat(retiringBodies), actorFootprints, currentPage.helperScale ?? 1);
       currentPage.routeGeometry = { paths: currentPage.pathsById, scale: currentPage.uniformScale,
         footprints: new Map([...physicalFootprints].map(([id, footprint]) => [id, { ...footprint }])) };
+      currentPage.settledKey = layoutKey;
     }
     const overflowIds = new Set([...(currentPage.overflowIds || []), ...compactIds]);
     const visibleMains = new Set(currentPage.visible.filter(session => !session.parentId).map(session => session.id));
@@ -2352,6 +2465,7 @@
     sizeStability.observe({ count: layoutBodies.length, uniformScale: currentPage.uniformScale, targetUniformScale: currentPage.targetUniformScale });
     currentPage.scaleCeiling = sizeStability.maximum();
     page = 0;
+    office.dataset.dense = String(currentPage.visible.length >= 6);
     if (currentPage.entryPoint) ENTRY_POINT = { ...currentPage.entryPoint, zone: 'exit' };
     reconcileActors();
     const alive = snapshot.sessions.filter((session) => !Scene.isClosed(session));
@@ -2387,8 +2501,7 @@
     office.dataset.overflowCount = String(waitingForDock);
     office.dataset.foldedCloneCount = String(foldedCount);
     if (waitingForDock) summary += language === 'en' ? ' · ' + waitingForDock + ' awaiting a work dock' : ' · ' + waitingForDock + ' 位等候工位';
-    $('room-summary').textContent = summary;
-    $('room-summary').dataset.baseSummary = summary;
+    if ($('room-summary').dataset.baseSummary !== summary) $('room-summary').dataset.baseSummary = summary;
     const stats = snapshot.activityStats;
     const count = key => stats && !stats.error && Number.isInteger(stats[key]) && stats[key] >= 0 ? stats[key] : '—';
     text($('today-total'), count('total'));
@@ -2441,12 +2554,17 @@
     if (styleChanged) refreshAvatarStyle();
     if (previouslyHidden !== sceneHidden()) refreshVisibility();
   }
-  async function refreshSnapshot() { const next = await call('getSnapshot'); if (next) receive(next); }
+  async function refreshSnapshot() {
+    const received = snapshotReceived;
+    const next = await call('getSnapshot');
+    if (next && received === snapshotReceived) receive(next);
+  }
   function switchRoom() {
     selectedProject = Scene.ALL_ROOMS; page = 0; render();
   }
   function jumpAttention(outside = false) {
-    const candidates = snapshot.sessions.filter((session) => Scene.needsAttention(session) && (outside ? !Scene.inRoom(session, selectedProject) : Scene.inRoom(session, selectedProject)));
+    const candidates = snapshot.sessions.filter((session) => (settings.workspaceView === 'jarvis'
+      ? window.OfficeJarvisState.describe(session, language)?.priority >= 90 : Scene.needsAttention(session)) && (outside ? !Scene.inRoom(session, selectedProject) : Scene.inRoom(session, selectedProject)));
     if (!candidates.length) return;
     const index = candidates.findIndex((session) => session.id === selectedSession);
     selectSession(candidates[(index + 1) % candidates.length].id);
@@ -2462,6 +2580,7 @@
   function applySettings(next) {
     const oldScale = settings.agentScale;
     const oldStyle = settings.avatarStyle;
+    const wasJarvis = settings.workspaceView === 'jarvis';
     const requestedScale = Number(next && next.agentScale);
     const nextScale = Number.isFinite(requestedScale) && requestedScale > 0 ? Math.max(.65, Math.min(1.35, requestedScale)) : 1;
     const scaleChanged = oldScale !== nextScale;
@@ -2482,14 +2601,48 @@
     }
     if (transferOwner && (next?.reducedMotion || next?.lowPower || mediaReduce.matches || sceneHidden())) revokeTransfer('quiet', null, false);
     settings = { ...settingsDefaults, ...next, agentScale: nextScale, wallDisplay: Object.hasOwn(WALL_SCALES, next?.wallDisplay) ? next.wallDisplay : 'original', avatarStyle: window.OfficePublicArtwork?.normalizeStyle(next?.avatarStyle) || 'pixel' };
+    const showJarvis = settings.workspaceView === 'jarvis';
+    office.dataset.workspace = showJarvis ? 'jarvis' : 'office';
+    if (wasJarvis !== showJarvis) {
+      closeInspector({restoreFocus:false});
+      if (showJarvis) {
+        cancelPhysicalRoutes();
+        clearActors({readmission:true});
+        fitting = false;
+        deferredPhysicalScale = null;
+        foldedHelperIds.clear(); foldedClonesByRoot.clear();
+        const inactive = { ...sceneContext(), hidden:true, instant:true };
+        social?.update(); stationArrival?.update();
+        festivalStage?.update(inactive); themeEnvironment?.update(inactive);
+      } else {
+        jarvis.suspend();
+        // A task completed while in the particle view has never occupied
+        // a room seat. Re-admit from the observation set, without inheriting
+        // a crowd of purely visual standby occupants on the legacy floor.
+        attendanceModel.clear();
+        reflowPending = true;
+      }
+    }
     document.documentElement.dataset.avatarStyle = settings.avatarStyle;
     numberFlip?.sync();
     const previousLanguage = language;
     language = settings.language === 'en' ? 'en' : 'zh';
     applyLanguage();
+    if (language !== previousLanguage) renderConnections(true);
+    if (showJarvis) {
+      const en = language === 'en';
+      document.title = 'Jarvis';
+      $('roster-search').placeholder=en?'Search tools, tasks or projects':'搜索工具、任务或项目';
+      for (const [selector, zh, english] of [
+        ['#settings-title','偏好设置','Preferences'], ['#roster-title','会话列表','Sessions'],
+        ['.roster-dialog .dialog-intro','选择会话，查看来源和最近活动。','Choose a session to inspect its source and recent activity.'],
+        ['.connections-dialog .dialog-intro','主会话各自成形，子任务化为环绕的粒子。请在原工具中回复和审批。','Each main session has its own form. Subtasks appear as particle trails. Respond and approve in the original tool.'],
+        ['.connections-dialog .dialog-bottom button','返回 Jarvis','Back to Jarvis']
+      ]) document.querySelector(selector).firstChild.nodeValue = en ? english : zh;
+    }
     updateAppearancePicker();
     office.dataset.rain = String(settings.rain);
-    scenery.update(settings, language);
+    if (!showJarvis) scenery.update(settings, language);
     office.dataset.reducedMotion = String(reduced());
     office.dataset.lowPower = String(settings.lowPower);
     for (const key of ['rain', 'reducedMotion', 'lowPower', 'idleVisitor']) $('setting-' + key).checked = Boolean(settings[key]);
@@ -2544,7 +2697,10 @@
     const dialog = $(id);
     const opening = !dialog.open;
     if (opening) dialog.showModal();
-    if (id === 'connections-dialog') renderConnections();
+    if (id === 'connections-dialog') {
+      renderConnections();
+      if (opening) refreshSnapshot().catch(showError);
+    }
     if (id === 'roster-dialog') {
       renderRoster();
       if (opening) $('roster-search').focus({ preventScroll: true });
@@ -2575,7 +2731,7 @@
   $('setting-agentScale').addEventListener('change', event => saveSettings({ agentScale: Number(event.target.value) / 100 }));
   $('agent-size-refit').addEventListener('click', () => {
     sizeStability.request(settings.agentScale);
-    cancelPhysicalRoutes(); reflowPending = true; render();
+    cancelPhysicalRoutes(); reflowPending = true; currentPage.refit = true; render();
     text($('settings-result'), '已按当前大小重新排列。');
   });
   $('day-reset').addEventListener('click', () => { $('setting-sceneTime').focus(); saveSettings({ sceneTime: 'auto' }); });
@@ -2654,6 +2810,7 @@
     if (event.key === 'Escape' && !document.querySelector('dialog[open]') && !$('inspector').hidden) { event.preventDefault(); closeInspector(); }
   });
   function refreshVisibility() {
+    if (settings.workspaceView === 'jarvis') { updateJarvis(); return; }
     numberFlip?.sync();
     if (sceneHidden()) revokeTransfer('hidden');
     office.dataset.hidden = String(sceneHidden());
@@ -2700,6 +2857,7 @@
   const secondsTimer = setInterval(() => { if (!sceneHidden()) { scenery.updateClock(settings, language); festivalStage?.update(sceneContext()); themeEnvironment?.update(sceneContext()); venueStage?.refreshArtwork(); social?.tick(); } }, 1000);
   window.addEventListener('beforeunload', () => {
     destroyed = true;
+    jarvis.destroy();
     window.removeEventListener('resize', refreshScale);
     document.removeEventListener('visibilitychange', refreshVisibility);
     appearancePicker?.destroy();

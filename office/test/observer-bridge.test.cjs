@@ -53,6 +53,62 @@ test('start and connection inspection never install hooks or create directories'
   assert.equal(fs.existsSync(options.dataDir), false);
 });
 
+test('automatic snapshots cache only configuration while explicit inspection and mutations remain fresh', async t => {
+  const options = sandbox(t);
+  let time = 10000, drops = 0, checks = 0;
+  const bridge = createObserverBridge({ ...options, now: () => time,
+    dropReader: { recent: () => { checks++; return { codex: drops }; } } });
+  const read = (cached = true) => bridge.getConnections({ cached }).find(row => row.provider === 'codex');
+  assert.equal(read().installed, false);
+  assert.equal(checks, 1, 'one drop summary per snapshot for the whole provider catalog');
+  const file = writeConfig(options, 'codex', 'malformed');
+  drops = 2;
+  time += 4999;
+  const reused = read();
+  assert.doesNotMatch(reused.detail, /JSON/);
+  assert.equal(reused.drops, 2, 'drop totals stay live while configuration is cached');
+  time++;
+  assert.match(read().detail, /JSON/, 'external changes are eventually rechecked');
+  fs.writeFileSync(file, '{}');
+  assert.doesNotMatch(read(false).detail, /JSON/, 'explicit requests bypass the TTL');
+  assert.equal((await bridge.connect('codex')).status, 'ok');
+  const installed = read();
+  assert.equal(installed.installed, true);
+  installed.installed = false;
+  assert.equal(read().installed, true, 'snapshot consumers cannot change cached detection');
+  assert.equal((await bridge.disconnect('codex')).status, 'ok');
+  assert.equal(read().installed, false);
+  fs.writeFileSync(file, 'malformed');
+  assert.equal((await bridge.connect('codex')).status, 'error');
+  assert.match(read().detail, /JSON/, 'failed repairs invalidate detection too');
+  fs.writeFileSync(file, '{}');
+  time -= 50;
+  assert.doesNotMatch(read().detail, /JSON/, 'clock rollback cannot extend a cache lease');
+});
+
+test('first hook refreshes its provider and every event updates evidence on cached snapshots', async t => {
+  const options = sandbox(t);
+  let time = 10000;
+  const snapshots = [];
+  const read = () => bridge.getConnections({ cached: true }).find(row => row.provider === 'codex');
+  const bridge = createObserverBridge({ ...options, now: () => time, onEvent: () => snapshots.push(read()) });
+  bridge.start(); t.after(() => bridge.stop());
+  assert.equal(read().installed, false);
+  const command = buildObserverCommand(options, 'codex', 'SessionStart');
+  writeConfig(options, 'codex', { hooks: { SessionStart: [{ hooks: [{ type: 'command', command }] }] } });
+  append(options, makeEvent('first'));
+  await until(() => snapshots.length === 1);
+  assert.equal(snapshots[0].installed, true);
+  assert.equal(snapshots[0].watching, true);
+  assert.equal(snapshots[0].lastEventAt, time);
+  time += 20;
+  append(options, makeEvent('second'));
+  await until(() => snapshots.length === 2);
+  assert.equal(snapshots[1].lastEventAt, time);
+  bridge.stop();
+  assert.equal(read().watching, false);
+});
+
 test('catalog command and extension connections use their passive installers and preserve foreign entries',async t=>{
   const options=sandbox(t),bridge=createObserverBridge(options);
   const file=path.join(options.homeDir,'.gemini','settings.json');fs.mkdirSync(path.dirname(file),{recursive:true});

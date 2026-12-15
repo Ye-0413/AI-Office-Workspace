@@ -11,6 +11,7 @@
   const proofCache = new WeakMap();
   const proofBySeat = new WeakMap();
   const FIT_FLOOR = .9;
+  const ZONE_ROWS = 5, COMPACT_COLUMNS = 6;
   const ENTRY_POINT = Object.freeze(entrance ? {x:entrance.x,y:entrance.y} : Scene.ENTRY_POINT ? {...Scene.ENTRY_POINT} : { x: 87, y: 78 });
   const entranceLayouts = new Map();
   const HOLDING = Symbol('empty walking holding pocket');
@@ -61,6 +62,26 @@
   const ALL_AREAS = Object.freeze([...new Map(Object.values(ZONE_AREAS).flat().map(a=>[a.id,a])).values()]);
   const FLOOR_DOMAIN = Scene.ACTOR_DOMAIN || {x1:5,x2:95,y1:40.7,y2:86};
   const FULL_FLOOR = area('open-floor',FLOOR_DOMAIN.x1,FLOOR_DOMAIN.y1,FLOOR_DOMAIN.x2,FLOOR_DOMAIN.y2,'开放工位','Open floor station');
+  // At rest the 68-texel work reel extends past the nameplate. Its tool
+  // reaches 30 texels (30 × 2 × 1.8 + half a rig unit); Moss faces left.
+  // Thread's trailing yarn extends 25 texels on its other side. Reserve
+  // the complete repertoire so changing tools never moves a station.
+  const PIXEL_SPANS = Object.freeze({
+    folio: [73,109], ink: [73,109], glow: [73,109], thread: [90,109], moss: [109,73]
+  });
+  function stationLayers(session, designId, footprint) {
+    // A helper's 65.6% prop already fits inside its measured frame.
+    if (session.parentId || !Object.hasOwn(PIXEL_SPANS, designId)) return null;
+    const [left,right] = PIXEL_SPANS[designId];
+    return [
+      {left,right,top:footprint.top,bottom:6},
+      {left:footprint.left,right:footprint.right,top:-16,bottom:footprint.bottom}
+    ];
+  }
+  function manualRefit(options) {
+    return options.refit===true && !options.retainStations && !options.openingBusyIds?.size
+      && !options.openingDockPairs?.size && !options.closingDockPairs?.size && !options.finiteExitIds?.size;
+  }
   const spillAreas = zone => { const anchor=Scene.ZONES[zone]||Scene.ZONES.lobby,own=new Set((ZONE_AREAS[zone]||[]).map(a=>a.id)); return ALL_AREAS.filter(a=>!own.has(a.id)).sort((a,b)=>Math.hypot((a.x1+a.x2)/2-anchor.x,(a.y1+a.y2)/2-anchor.y)-Math.hypot((b.x1+b.x2)/2-anchor.x,(b.y1+b.y2)/2-anchor.y)||a.id.localeCompare(b.id)); };
   function legalPoint(point, actor={}) {
     return Scene.legalActorPoint(point,{...actor,uniformScale:scaleOf(actor),footprint:footprintOf(actor.footprint),layoutMode:'walking',reservedRects:actor.reservedRects||Scene.CLOCK_RESERVED});
@@ -409,6 +430,11 @@
     const previous=options.previousSeats instanceof Map?options.previousSeats:new Map(),current=options.currentPositions instanceof Map?options.currentPositions:new Map(),viewport=options.viewport||Scene.ACTOR_VIEWPORT;
     const reservedRects=(options.reservedRects||Scene.CLOCK_RESERVED).filter(r=>r&&['left','right','top','bottom'].every(k=>Number.isFinite(r[k]))),footprints=new Map(visible.map(s=>[s.id,(validFootprint(options.footprints?.get(s.id))?options.footprints.get(s.id):s.parentId?Scene.ACTOR_FOOTPRINT.helper:Scene.ACTOR_FOOTPRINT.root)]));
     const envelope=Object.fromEntries(['left','right','top','bottom'].map(k=>[k,footprints.size?Math.max(...[...footprints.values()].map(f=>f[k])):Scene.ACTOR_FOOTPRINT.root[k]]));
+    const artwork = new Map();
+    for (const s of visible) {
+      const layers = stationLayers(s, options.designIds?.get(s.id), footprints.get(s.id));
+      if (layers) artwork.set(s.id, layers);
+    }
     const workZones=new Map(visible.map(s=>{const spec=Scene.activitySpec(s),old=previous.get(s.id),oldZone=old?.workZone||old?.zone;return[s.id,old&&ZONE_AREAS[oldZone]&&(options.retainStations||spec.stale||(Scene.isClosed(s)&&validPoint(old)&&zoneArea(old,oldZone)))?oldZone:spec.zone];}));
     const thirteenProfile=visible.length===13&&Object.entries(THIRTEEN_PROFILE.points).every(([zone,points])=>[...workZones.values()].filter(value=>value===zone).length===points.length);
     const actualPositions=options.transitionPositions instanceof Map?options.transitionPositions:current;
@@ -433,8 +459,8 @@
     const transferScope={requestedScale,sizeCeiling,viewport:{...viewport},reservedRects:reservedRects.map(r=>({...r})),allowTransfers:options.allowTransfers!==false,transferEligibleIds:transferEligibleIds?[...transferEligibleIds].sort():null,participantsAutoYield:false,openingBusyIds:[...transferBusyIds].sort(),allowedOverlaps:[...(options.allowedOverlaps||[])].sort(),immovableIds:[...immovableIds].sort(),fixedHoldingIds:[...fixedHolding.keys()].sort(),openingDockPairs:[...openingDockPairs].map(p=>[...p]),closingDockPairs:[...closingDockPairs].map(p=>[...p]),finiteExitIds:[...finiteExitIds],cast:visible.map(s=>({id:s.id,parentId:s.parentId||null,workZone:workZones.get(s.id),activity:s.activity||null,status:s.status||null,turnId:s.turnId||null,provider:s.provider||null,attention:Boolean(s.attention),disconnected:Boolean(s.disconnected),closed:Boolean(s.closed),footprint:{...footprints.get(s.id)},canYield:!immovableIds.has(s.id),fixedPosition:fixedPositions.has(s.id)?{...fixedPositions.get(s.id)}:null}))};
     const transferSourceKey=scale=>JSON.stringify([transferScope,visible.filter(s=>validPoint(actualPositions.get(s.id))).map(s=>({id:s.id,x:actualPositions.get(s.id).x,y:actualPositions.get(s.id).y})),scale]);
     const transferSettingsKey=JSON.stringify([options.allowTransfers!==false,options.allowTransfers!==false?[...transferBusyIds].sort():null,transferEligibleIds?[...transferEligibleIds].sort():null,options.slotHints instanceof Map?[...slotHints].map(([id,p])=>[id,p.x,p.y,p.workZone||p.zone]).sort((a,b)=>a[0].localeCompare(b[0])):null,transferScope.cast.map(s=>[s.id,s.activity,s.status,s.turnId,s.attention,s.disconnected,s.closed])]);
-    const signature=JSON.stringify([passThroughMode,spillMode,fullFloorMode,fixedScale,transferSettingsKey,requestedScale,sizeCeiling,viewport,reservedRects,options.cooperative!==false,options.holdingOccupiedForProof!==false,[...immovableIds].sort(),[...closingDockPairs].sort(([a],[b])=>a.localeCompare(b)),[...openingDockPairs].sort(([a],[b])=>a.localeCompare(b)),openingDockPairs.size?openingBusyIds:null,[...finiteExitIds],finiteExitIds.size?[...(options.allowedOverlaps||[])].sort():null,closingDockPairs.size||openingDockPairs.size||finiteExitIds.size?visible.filter(s=>validPoint(current.get(s.id))).map(s=>[s.id,current.get(s.id).x,current.get(s.id).y]):null,[...fixedStale],[...fixedHolding],visible.map(s=>[s.id,s.parentId||'',workZones.get(s.id),footprints.get(s.id)])]);
-    const residentGeometry=JSON.stringify([requestedScale,viewport,reservedRects,visible.map(s=>[s.id,s.parentId||null,footprints.get(s.id)])]);
+    const signature=JSON.stringify([[...artwork],passThroughMode,spillMode,fullFloorMode,fixedScale,transferSettingsKey,requestedScale,sizeCeiling,viewport,reservedRects,options.cooperative!==false,options.holdingOccupiedForProof!==false,[...immovableIds].sort(),[...closingDockPairs].sort(([a],[b])=>a.localeCompare(b)),[...openingDockPairs].sort(([a],[b])=>a.localeCompare(b)),openingDockPairs.size?openingBusyIds:null,[...finiteExitIds],finiteExitIds.size?[...(options.allowedOverlaps||[])].sort():null,closingDockPairs.size||openingDockPairs.size||finiteExitIds.size?visible.filter(s=>validPoint(current.get(s.id))).map(s=>[s.id,current.get(s.id).x,current.get(s.id).y]):null,[...fixedStale],[...fixedHolding],visible.map(s=>[s.id,s.parentId||'',workZones.get(s.id),footprints.get(s.id)])]);
+    const residentGeometry=JSON.stringify([[...artwork],requestedScale,viewport,reservedRects,visible.map(s=>[s.id,s.parentId||null,footprints.get(s.id)])]);
     const targetSignature=seats=>JSON.stringify([...seats].map(([id,p])=>[id,p.x,p.y,p.workZone||p.zone,p.area,p.holdingPoint,p.targetUniformScale]).sort((a,b)=>a[0].localeCompare(b[0])));
     const ratio=(clearance,extent)=>extent>0?clearance/extent:clearance>=0?Infinity:-Infinity;
     let maximum=sizeCeiling;
@@ -446,7 +472,8 @@
     const fitRealCast=Boolean(Scene.ROOM_LAYOUT&&options.fitRealCast);
     if(fixedScale&&!fitRealCast&&maximum<requestedScale-EPS)throw new RangeError('The chosen body size needs a free floor position');
     if(fixedScale&&!fitRealCast)maximum=requestedScale;
-    const cached=proofCache.get(previous)||proofBySeat.get(previous.values().next().value);
+    const refit=manualRefit(options);
+    const cached=refit ? null : proofCache.get(previous)||proofBySeat.get(previous.values().next().value);
     function finishExit(page,cacheHit=false){
       if(options.targetOnly||!finiteExitIds.size||cacheHit)return page;
       const proof=fitFiniteExit(finiteExitIds,page.seats,footprints,page.uniformScale,reservedRects,page.holdingPoints||[],immovableIds,current,finiteBudget,!fixedScale),scale=proof?.scale||page.uniformScale;
@@ -566,14 +593,43 @@
       if(!realCastOnly&&!passThroughMode&&(!fixedScale||visible.length!==1))occupied.push(Scene.actorBounds(pocket,{uniformScale:scale,footprint:envelope}));
       if(visible.length>12&&!fullFloorMode)for(const [from,to]of CORRIDORS){const a=Scene.actorBounds(from,{uniformScale:scale,footprint:envelope}),b=Scene.actorBounds(to,{uniformScale:scale,footprint:envelope});occupied.push({left:Math.min(a.left,b.left),right:Math.max(a.right,b.right),top:Math.min(a.top,b.top),bottom:Math.max(a.bottom,b.bottom)});}
       const prove=()=>{const proofSeats=new Map(seats),extra=new Map();if(options.holdingOccupiedForProof===false)extra.set(HOLDING,pocket);else proofSeats.set(HOLDING,pocket);const proofFootprints=new Map(footprints);proofFootprints.set(HOLDING,envelope);return reachability(proofSeats,proofFootprints,scale,envelope,reservedRects,viewport,extra);};
-      const safe=(p,s)=>{if((fixedPositions.has(s.id)&&!samePoint(p,fixedPositions.get(s.id)))||!seatArea(p,workZones.get(s.id),s.id)||!legalPoint(p,{uniformScale:scale,footprint:footprints.get(s.id),reservedRects,viewport}))return false;const b=Scene.actorBounds(p,{uniformScale:scale,footprint:footprints.get(s.id)});return(fixedPositions.has(s.id)||fixedScale&&(visible.length===1||realCastOnly)||!Scene.boundsOverlap(b,entrance,gap+1))&&!occupied.some(r=>Scene.boundsOverlap(b,r,gap+1));};
-      const remember=(s,p)=>{const a=seatArea(p,workZones.get(s.id),s.id);seats.set(s.id,{x:p.x,y:p.y,zone:workZones.get(s.id),area:a.id,areaLabelZh:a.labelZh,areaLabelEn:a.labelEn,...(fixedStale.has(s.id)?{fixedStale:true}:{}),...(fixedHolding.has(s.id)?{fixedHolding:true}:{})});occupied.push(Scene.actorBounds(p,{uniformScale:scale,footprint:footprints.get(s.id)}));};
-      function floorCandidates(session) {
+      const paintBounds=[];
+      function layers(p,s) {
+        // The label starts below the feet. Scene.actorBounds expects a
+        // positive top inset, so project these signed layer offsets directly.
+        const {x,y}=pixel(p);
+        return (artwork.get(s.id)||[footprints.get(s.id)]).map(f=>({
+          left:x-f.left*scale,right:x+f.right*scale,top:y-f.top*scale,bottom:y+f.bottom*scale
+        }));
+      }
+      const safe=(p,s)=>{
+        if(fixedPositions.has(s.id)&&!samePoint(p,fixedPositions.get(s.id)))return false;
+        if(!(fullFloorMode&&inArea(p,FULL_FLOOR))&&!seatArea(p,workZones.get(s.id),s.id))return false;
+        if(!legalPoint(p,{uniformScale:scale,footprint:footprints.get(s.id),reservedRects,viewport}))return false;
+        const b=Scene.actorBounds(p,{uniformScale:scale,footprint:footprints.get(s.id)});
+        if(!(fixedPositions.has(s.id)||fixedScale&&(visible.length===1||realCastOnly)||!Scene.boundsOverlap(b,entrance,gap+1))||occupied.some(r=>Scene.boundsOverlap(b,r,gap+1)))return false;
+        if(!artwork.size)return true;
+        return layers(p,s).every(part=>part.left>=viewport.left-EPS && part.right<=viewport.right+EPS
+          && !reservedRects.some(r=>Scene.boundsOverlap(part,r,4)) && !paintBounds.some(r=>Scene.boundsOverlap(part,r,gap+1)));
+      };
+      const remember=(s,p)=>{const a=seatArea(p,workZones.get(s.id),s.id);seats.set(s.id,{x:p.x,y:p.y,zone:workZones.get(s.id),area:a.id,areaLabelZh:a.labelZh,areaLabelEn:a.labelEn,...(fixedStale.has(s.id)?{fixedStale:true}:{}),...(fixedHolding.has(s.id)?{fixedHolding:true}:{})});occupied.push(Scene.actorBounds(p,{uniformScale:scale,footprint:footprints.get(s.id)}));if(artwork.size)paintBounds.push(...layers(p,s));};
+      function* floorCandidates(session) {
         const preferredZone=variant===4?'lobby':workZones.get(session.id);
         const f=footprints.get(session.id),d=dimensions(scale,f,viewport),anchor=pixel(Scene.ZONES[preferredZone]||Scene.ZONES.lobby);
-        if(d.left>d.right||d.top>d.bottom)return [];
+        if(d.left>d.right||d.top>d.bottom)return;
         const xs=new Set(),ys=new Set(),x=value=>xs.add(Math.max(d.left,Math.min(d.right,value))),y=value=>ys.add(Math.max(d.top,Math.min(d.bottom,value)));
         x(d.left);x(d.right);x(anchor.x);y(d.top);y(d.bottom);y(anchor.y);
+        const art=artwork.get(session.id)?.[0];
+        if(art){
+          x(viewport.left+art.left*scale);x(viewport.right-art.right*scale);
+          for(const bounds of paintBounds){
+            x(bounds.right+gap+1+art.left*scale);
+            x(bounds.left-gap-1-art.right*scale);
+          }
+        }
+        if(variant===ZONE_ROWS)for(const a of ZONE_AREAS[preferredZone]){
+          x(a.x1*W/100);x(a.x2*W/100);y(a.y1*H/100);y(a.y2*H/100);
+        }
         // Full-floor capacity depends on actual geometry, not the current
         // work verb. Include every room anchor in the candidate lattice so
         // changing from coding to planning cannot remove an otherwise usable
@@ -590,16 +646,47 @@
         // envelope. Their edges are useful candidates without a dense pixel scan.
         for(const r of OBSTACLES){x((r.x1-.81)*W/100);x((r.x2+.81)*W/100);y((r.y1-.81)*H/100);y((r.y2+.81)*H/100);}
         for(const r of reservedRects){x(r.left-5-f.right*scale);x(r.right+5+f.left*scale);y(r.top-5-f.bottom*scale);y(r.bottom+5+f.top*scale);}
-        const result=[];for(const py of ys)for(const px of xs)result.push(percent({x:px,y:py}));
-        result.sort((a,b)=>variant===1?a.y-b.y||a.x-b.x:variant===2?b.y-a.y||a.x-b.x:variant===3?a.y-b.y||b.x-a.x:
-          Number(!zoneArea(a,preferredZone))-Number(!zoneArea(b,preferredZone))||Math.hypot(a.x*W/100-anchor.x,a.y*H/100-anchor.y)-Math.hypot(b.x*W/100-anchor.x,b.y*H/100-anchor.y)||a.y-b.y||a.x-b.x);
-        return result;
+        // A row/column scan only needs sorted axes. Stop at the first legal
+        // candidate instead of sorting the full Cartesian product per actor.
+        if(variant!==0 && variant!==4){
+          const columns=[...xs].sort((a,b)=>variant===3?b-a:a-b);
+          const fromFront=variant===2||variant===COMPACT_COLUMNS||(variant===ZONE_ROWS&&anchor.y>=H*.6);
+          const rows=[...ys].sort((a,b)=>fromFront?b-a:a-b);
+          if(variant===ZONE_ROWS){
+            const primary=ZONE_AREAS[preferredZone][0],secondary=[],spill=[];
+            for(const x of columns)for(const y of rows){
+              const p=percent({x,y});
+              if(inArea(p,primary))yield p;
+              else (zoneArea(p,preferredZone)?secondary:spill).push(p);
+            }
+            yield* secondary;
+            yield* spill;
+          }else if(variant===COMPACT_COLUMNS){
+            for(const x of columns)for(const y of rows)yield percent({x,y});
+          }else{
+            for(const y of rows)for(const x of columns)yield percent({x,y});
+          }
+          return;
+        }
+        const result=[];
+        for(const y of ys)for(const x of xs){
+          const p=percent({x,y});
+          result.push({p,spill:Number(!zoneArea(p,preferredZone)),distance:(x-anchor.x)**2+(y-anchor.y)**2});
+        }
+        result.sort((a,b)=>a.spill-b.spill||a.distance-b.distance||a.p.y-b.p.y||a.p.x-b.p.x);
+        for(const {p} of result)yield p;
       }
       for(const s of visible)if(fixedPositions.has(s.id)){const p=fixedPositions.get(s.id);if(!safe(p,s))return null;remember(s,p);}
-      if(!reallocate)for(const s of visible)if(!seats.has(s.id)){const p=previous.get(s.id);if(validPoint(p)&&safe(p,s)&&(options.retainStations||(p.workZone||p.zone)===workZones.get(s.id)))remember(s,p);}
+      if(!reallocate&&!refit)for(const s of visible)if(!seats.has(s.id)){const p=previous.get(s.id);if(validPoint(p)&&safe(p,s)&&(options.retainStations||(p.workZone||p.zone)===workZones.get(s.id)))remember(s,p);}
       const pending=visible.filter(s=>!seats.has(s.id));
       pending.sort((a,b)=>{if(fullFloorMode){const af=footprints.get(a.id),bf=footprints.get(b.id);return(bf.left+bf.right)*(bf.top+bf.bottom)-(af.left+af.right)*(af.top+af.bottom)||a.id.localeCompare(b.id);}return(ZONE_AREAS[workZones.get(a.id)].reduce((sum,r)=>sum+(r.x2-r.x1)*(r.y2-r.y1),0)-ZONE_AREAS[workZones.get(b.id)].reduce((sum,r)=>sum+(r.x2-r.x1)*(r.y2-r.y1),0))||a.id.localeCompare(b.id);});
       const lists=new Map();
+      if(variant===ZONE_ROWS || variant===COMPACT_COLUMNS){
+        // Place west-facing tools first in the dense fallback so neighbouring
+        // props point outwards. Keep station order stable within each group.
+        const priority=s=>variant===COMPACT_COLUMNS?artwork.get(s.id)?.[0].left||0:0;
+        pending.sort((a,b)=>priority(b)-priority(a)||ZONE_ANCHORS[workZones.get(a.id)].x-ZONE_ANCHORS[workZones.get(b.id)].x);
+      }
       for(const s of pending){const zone=workZones.get(s.id),listKey=fullFloorMode?s.id:zone;if(fullFloorMode)lists.set(listKey,floorCandidates(s));if(!lists.has(listKey)){
         const result=[],seen=new Set(),add=p=>{const k=p.x.toFixed(5)+'/'+p.y.toFixed(5);if(!seen.has(k)){seen.add(k);result.push(p);}};
         if(!cooperative&&visible.length<=6){const preferred=Scene.ZONES[zone];const outer=!Scene.ROOM_LAYOUT&&zone==='library'?{x:Math.max(5.2,(viewport.left+envelope.left*scale)/W*100),y:44.5}:!Scene.ROOM_LAYOUT&&zone==='bench'?{x:Math.min(94.8,(viewport.right-envelope.right*scale)/W*100),y:44.5}:null;if(outer)add(outer);else add({x:preferred.seats[0][0],y:preferred.seats[0][1]});}
@@ -720,18 +807,22 @@
     if(!chosen){scale=maximum;upper=maximum;}
 
     if(!visible.length)chosen={seats:new Map(),paths:new Map(),pocket:HOLDING_CANDIDATES[0],holdingPath:route(ENTRY_POINT,HOLDING_CANDIDATES[0],{uniformScale:scale,footprint:envelope,reservedRects})};
+    const variants=fullFloorMode?[0,1,2,3,4]:visible.length<=12?[0,1,2,3]:[0];
+    if(fullFloorMode&&new Set(workZones.values()).size>1)variants.unshift(ZONE_ROWS);
+    // Only the original workshop has two parallel, room-width aprons.
+    if(fullFloorMode&&!Scene.ROOM_LAYOUT)variants.push(COMPACT_COLUMNS);
     for(let pass=0;!chosen&&pass<(fixedScale?1:48);pass++){
-      for(let variant=0;variant<(fullFloorMode?5:visible.length<=12?4:1)&&!chosen;variant++)chosen=place(scale,variant,false,false,fullFloorMode);
+      for(const variant of variants){if(chosen)break;chosen=place(scale,variant,false,false,fullFloorMode);}
       if(!chosen&&!fixedScale){upper=scale;scale*=.82;}
     }
-    if(!chosen&&fixedScale&&!options.retainStations&&previous.size&&visible.length>1&&(visible.length<=12||fullFloorMode)&&!openingBusyIds.length&&[...immovableIds].every(id=>fixedPositions.has(id))){
+    if(!chosen&&!refit&&fixedScale&&!options.retainStations&&previous.size&&visible.length>1&&(visible.length<=12||fullFloorMode)&&!openingBusyIds.length&&[...immovableIds].every(id=>fixedPositions.has(id))){
       // An unchanged resident's old seat is a preference, not a permanent
       // obstacle. Before deferring new work, retry bounded fresh assignments
       // for ordinary stations once finite owners release their routes.
       // Physical stale/held anchors remain fixed, and
       // every reassignment still needs complete access and actual transitions.
       if(options.cooperative!==false&&Traffic?.createCoordinator)for(let variant=0;variant<4&&!chosen&&proofTrials<PROOF_BUDGET;variant++)chosen=place(scale,variant,true,true);
-      for(let variant=0;variant<(fullFloorMode?5:4)&&!chosen;variant++)chosen=place(scale,variant,false,true,fullFloorMode);
+      for(const variant of variants){if(chosen)break;chosen=place(scale,variant,false,true,fullFloorMode);}
     }
     if(!chosen&&fixedScale&&options.retainStations&&cached?.residentGeometry===residentGeometry&&cached.targets===targetSignature(previous)&&['cooperative','stationary','scheduled'].includes(cached.page.proofMode)&&Math.abs(cached.page.uniformScale-requestedScale)<EPS&&!returningDocks.length&&!openingDocks.length&&!finiteExitIds.size&&visible.every(s=>validPoint(transitionPositions.get(s.id)))){
       // A finite split or return can temporarily forbid a resident from
@@ -847,7 +938,7 @@
     // This is only a main's future entrance rendezvous. Actual resident feet,
     // clone origins and finite return docks remain owned by currentPositions.
     const d=dimensions(requested,envelope,viewport),entryCandidates=[ENTRY_POINT];
-    if(d.left<=d.right&&d.top<=d.bottom){
+    if(!legalPoint(ENTRY_POINT,{uniformScale:requested,footprint:envelope,reservedRects,viewport})&&d.left<=d.right&&d.top<=d.bottom){
       const source=pixel(ENTRY_POINT);
       entryCandidates.push(percent({x:Math.max(d.left,Math.min(d.right,source.x)),y:Math.max(d.top,Math.min(d.bottom,source.y))}));
       for(let y=d.top;y<=d.bottom+EPS;y+=18)for(let x=d.left;x<=d.right+EPS;x+=24)entryCandidates.push(percent({x,y}));
@@ -883,6 +974,7 @@
     return scaled;
   }
 
+  let previousCapacity;
   // Only mains choose the common scale. If the mixed cast cannot fit, try
   // smaller helper bodies and labels with the same collision and route proof.
   // A fresh main-only probe avoids deriving size from transient clone docks or
@@ -891,15 +983,23 @@
     const unique=new Map((Array.isArray(present)?present:[]).filter(s=>s&&typeof s.id==='string'&&s.id).map(s=>[s.id,s]));
     const cast=[...unique.values()],mains=cast.filter(s=>!s.parentId);
     const manualScale=Math.max(.65,Math.min(1.35,Number(options.requestedScale)||1)),minimumScale=manualScale*.9;
-    const capacityOptions={requestedScale:manualScale,footprints:options.footprints,viewport:options.viewport,reservedRects:options.reservedRects};
+    const capacityOptions={requestedScale:manualScale,designIds:options.designIds,footprints:options.footprints,viewport:options.viewport,reservedRects:options.reservedRects};
     let adaptiveTargetScale=manualScale;
     if(mains.length){
       // These are geometry probes, never replacement source sessions. A main
       // count with identical measured bodies has the same capacity while its
       // real tools, attention and work zones change.
-      const mainProbes=mains.map(session=>({id:session.id,status:'active',activity:'unknown'}));
-      try{layoutFullSizeWalking(mainProbes,capacityOptions);}
-      catch(error){if(error.code!=='FIXED_SIZE_CAPACITY')throw error;adaptiveTargetScale=minimumScale;}
+      // Cache just the numeric decision per scene. Actual stations, parents,
+      // moving feet and docks must still be proved from the current cast.
+      const geometry=JSON.stringify([manualScale,options.viewport,options.reservedRects,footprintDefaults?.()?.root,
+        mains.map(({id})=>[id,options.footprints?.get(id),options.designIds?.get(id)]).sort(([a],[b])=>a.localeCompare(b))]);
+      if(previousCapacity?.geometry===geometry)adaptiveTargetScale=previousCapacity.scale;
+      else{
+        const mainProbes=mains.map(session=>({id:session.id,status:'active',activity:'unknown'}));
+        try{layoutFullSizeWalking(mainProbes,capacityOptions);}
+        catch(error){if(error.code!=='FIXED_SIZE_CAPACITY')throw error;adaptiveTargetScale=minimumScale;}
+        previousCapacity={geometry,scale:adaptiveTargetScale};
+      }
     }
     const actualOptions={...options,requestedScale:manualScale,physicalScale:adaptiveTargetScale};
     const previousHelperScale=options.previousHelperScale ?? 1;
@@ -910,11 +1010,16 @@
     let helperScale=1, page=full(actualOptions), adaptiveReflowPage=null;
     const hasHelpers=cast.length>mains.length;
     const scaleChanged=Number.isFinite(options.previousScale)&&Math.abs(options.previousScale-adaptiveTargetScale)>EPS;
+    // If rearrangement is explicitly requested, an old blocked aisle may be
+    // cleared through the same verified readmission used after scale changes.
+    // Never clear a real dock, a pinned resident or a last-observed position.
+    const refit=manualRefit(options) && options.currentPositions?.size && !options.immovableIds?.size
+      && !options.fixedHoldingIds?.size && !cast.some(s=>Scene.activitySpec(s).stale||Scene.isClosed(s));
     let normalCapacity=null;
-    if(!page && (scaleChanged || previousHelperScale < 1 || (hasHelpers && options.currentPositions?.size))){
+    if(!page && (refit || scaleChanged || previousHelperScale < 1 || (hasHelpers && options.currentPositions?.size))){
       // A blocked entrance or moving clone is not, by itself, a full room.
       normalCapacity=full({...capacityOptions,physicalScale:adaptiveTargetScale});
-      if(normalCapacity && (scaleChanged || previousHelperScale < 1)) adaptiveReflowPage={...normalCapacity,helperScale:1};
+      if(normalCapacity && (refit || scaleChanged || previousHelperScale < 1)) adaptiveReflowPage={...normalCapacity,helperScale:1};
     }
     if(!page && hasHelpers && !normalCapacity){
       helperScale=.7;
@@ -926,7 +1031,7 @@
         page=layoutFixedWalking(cast,{...compactOptions,fullSize:true,prioritizeMains:true});
       }
     }
-    if(!page)page=layoutFixedWalking(cast,{...actualOptions,fullSize:true,prioritizeMains:hasHelpers});
+    if(!page)page=layoutFixedWalking(cast,{...actualOptions,fullSize:true,prioritizeMains:hasHelpers,fullCastRejected:true});
     if(hasHelpers && !adaptiveReflowPage && mains.some(main=>!page.seats.has(main.id)) && options.currentPositions?.size){
       // Existing stations can block a main even after helpers give up their
       // docks. Re-admit only when a fresh route proof seats more mains.
@@ -978,14 +1083,32 @@
           pathsById:new Map(),holdingPoints:[],holdingPaths:[],transitionProof:null,scheduledProof:null,proofMode:'retained-residents',fitReason:'fixed-size-residents-held'};
       }
       const depth=session=>{const seen=new Set();let at=session,count=0;while(at?.parentId&&!seen.has(at.id)){seen.add(at.id);count++;at=unique.get(at.parentId);}return count;};
-      const pendingMains=options.prioritizeMains?pending.filter(session=>!session.parentId):[];
-      if(pendingMains.length){
+      pending.sort((a,b)=>depth(a)-depth(b)||Number(residentIds.has(b.id))-Number(residentIds.has(a.id))||a.id.localeCompare(b.id));
+      const pendingMains=pending.filter(session=>!session.parentId);
+      if(!admitted.length && pendingMains.length>1){
+        // Solve the largest feasible batch before locking any new station.
+        // A one-by-one cold start can strand half a row around early anchors.
+        // Try all but the last arrival first when the full cast already failed.
+        // Keep the ordinary per-session pass for heterogeneous footprints,
+        // helpers and any other actor skipped by the bounded prefix search.
+        let high=pendingMains.length-Number(options.fullCastRejected && pendingMains.length===cast.length);
+        for(let count=high;count>admitted.length;count=Math.ceil((admitted.length+high)/2)){
+          const batch=pendingMains.slice(0,count);
+          try{
+            page=layoutFullSizeWalking(batch,{...options,retainStations:false});
+            admitted.push(...batch.slice(admitted.length));
+          }catch(error){
+            if(error.code!=='FIXED_SIZE_CAPACITY')throw error;
+            high=count-1;
+          }
+        }
+      }else if(options.prioritizeMains && pendingMains.length){
         try{
           page=layoutFullSizeWalking(admitted.concat(pendingMains),{...options,retainStations:false});
           admitted.push(...pendingMains);
         }catch(error){if(error.code!=='FIXED_SIZE_CAPACITY')throw error;}
       }
-      for(const session of pending.sort((a,b)=>depth(a)-depth(b)||Number(residentIds.has(b.id))-Number(residentIds.has(a.id))||a.id.localeCompare(b.id))){
+      for(const session of pending){
         if(admitted.includes(session))continue;
         if(session.parentId&&unique.has(session.parentId)&&!admitted.some(s=>s.id===session.parentId))continue;
         try{page=layoutFullSizeWalking(admitted.concat(session),{...options,previousSeats:page.seats,retainStations:true});admitted.push(session);}

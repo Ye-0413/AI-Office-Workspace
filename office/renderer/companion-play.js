@@ -15,26 +15,35 @@
   function create({ office, getActors, getContext, tr = value => value, now = () => Date.now() } = {}) {
     if (!office?.ownerDocument) throw new TypeError('Companion play needs the office element.');
     const document = office.ownerDocument;
-    const last = new Map(), strokes = new Map(), hearts = new Set();
+    const last = new WeakMap(), strokes = new WeakMap(), hearts = new Set();
+    const physicalBusy = document.defaultView?.OfficeSocialInteractions?.physicalBusy;
     let toyAt = -Infinity, destroyed = false;
     const context = () => ({ hidden: false, reducedMotion: false, lowPower: false, ...(getContext?.() || {}) });
-    const quiet = () => { const value = context(); return destroyed || value.hidden || value.reducedMotion || value.lowPower; };
+    const quiet = () => { const value = context(); return destroyed || document.hidden || value.hidden || value.reducedMotion || value.lowPower; };
 
     function actorFor(target) {
       const node = target?.closest?.('.actor[data-session-id]');
       if (!node) return null;
-      for (const actor of getActors?.()?.values?.() || []) if (actor.node === node) return actor;
+      const actors = getActors?.(), actor = actors?.get?.(node.dataset.sessionId);
+      if (actor?.node === node) return actor;
+      for (const candidate of actors?.values?.() || []) if (candidate.node === node) return candidate;
       return null;
     }
-    // Busy bodies are walking, arriving, leaving or already greeting.
+    // Local gestures never interrupt attention, route or family ownership.
     function free(actor) {
-      return actor && actor.performance && !actor.entryPending && !actor.navigation && !actor.motion && !actor.departing
+      const session = actor?.session;
+      return session && actor.performance && !session.attention && !session.closed && !session.disconnected
+        && !['stale', 'closed', 'waiting'].includes(session.status) && !['waiting-user', 'error'].includes(session.activity)
+        && !actor.entryPending && !actor.stagedEntry && !actor.navigation && !actor.motion && !physicalBusy?.(actor)
+        && !actor.departing && !actor.completing && !actor.retireRequested && !actor.holdingFamily && !actor.cloneCharge
+        && !['splitting', 'returning', 'absorbing'].includes(actor.clonePhase)
         && actor.node.dataset.reaction !== 'true' && actor.node.dataset.walking !== 'true' && !actor.spec?.stale;
     }
     function due(actor, kind, gap) {
-      const key = actor.id + '/' + kind, time = now();
-      if (time - (last.get(key) ?? -Infinity) < gap) return false;
-      last.set(key, time);
+      const previous = last.get(actor) || {}, time = now();
+      if (time - (previous[kind] ?? -Infinity) < gap) return false;
+      previous[kind] = time;
+      last.set(actor, previous);
       return true;
     }
     function side(actor, x) {
@@ -50,10 +59,12 @@
       hearts.add(mark);
       const done = () => { hearts.delete(mark); mark.remove(); };
       const animation = mark.animate?.([
-        { opacity: 0, transform: 'translate(-50%, 0) scale(.6)' },
-        { opacity: 1, transform: 'translate(-50%, -10px) scale(1)', offset: .3 },
-        { opacity: 0, transform: 'translate(-50%, -26px) scale(.9)' }
-      ], { duration: 900, easing: 'cubic-bezier(.22,1,.36,1)' });
+        { opacity: 0, transform: 'translate(-50%, 0) rotate(-9deg) scale(.45)', easing: 'ease-out' },
+        { opacity: 1, transform: 'translate(-42%, -9px) rotate(5deg) scale(1.18)', offset: .21 },
+        { opacity: 1, transform: 'translate(-52%, -12px) rotate(-3deg) scale(.96)', offset: .38 },
+        { opacity: 1, transform: 'translate(-55%, -15px) rotate(0deg) scale(1)', offset: .59 },
+        { opacity: 0, transform: 'translate(-34%, -29px) rotate(4deg) scale(.84)' }
+      ], { duration: 900, easing: 'linear' });
       if (animation?.finished) animation.finished.then(done, done); else done();
     }
 
@@ -77,7 +88,8 @@
       if (event.buttons || event.pointerType === 'touch') return;
       const actor = actorFor(event.target);
       if (!actor) return;
-      const time = now(), track = strokes.get(actor.id) || { x: event.clientX, direction: 0, turns: [] };
+      if (quiet() || !free(actor)) { strokes.delete(actor); return; }
+      const time = now(), track = strokes.get(actor) || { x: event.clientX, direction: 0, turns: [] };
       const dx = event.clientX - track.x;
       if (Math.abs(dx) >= STROKE_PX) {
         const direction = Math.sign(dx);
@@ -85,12 +97,12 @@
         track.direction = direction; track.x = event.clientX;
       }
       track.turns = track.turns.filter(at => time - at <= STROKE_WINDOW_MS);
-      strokes.set(actor.id, track);
+      strokes.set(actor, track);
       if (track.turns.length >= STROKES && pet(actor)) track.turns = [];
     }
     function onLeave(event) {
       const actor = actorFor(event.target);
-      if (actor && actorFor(event.relatedTarget) !== actor) strokes.delete(actor.id);
+      if (actor && actorFor(event.relatedTarget) !== actor) strokes.delete(actor);
     }
 
     const toy = document.createElement('button');
@@ -99,13 +111,21 @@
     const label = () => tr('毛线球：点一下，大家会看过来');
     toy.setAttribute('aria-label', label()); toy.title = label();
     function toss() {
-      if (destroyed || now() - toyAt < TOY_GAP_MS) return 0;
+      if (quiet() || now() - toyAt < TOY_GAP_MS) return 0;
       toyAt = now();
       const box = toy.getBoundingClientRect?.(), x = box ? box.left + box.width / 2 : NaN;
-      if (!quiet()) {
-        toy.animate?.([{ transform: 'none' }, { transform: 'translateX(18px) rotate(220deg)', offset: .55 }, { transform: 'translateX(14px) rotate(200deg)', offset: .75 }, { transform: 'none' }],
-          { duration: 700, easing: 'cubic-bezier(.22,1,.36,1)' });
-      }
+      // The ball compresses against the floor between two diminishing hops.
+      // Scale stays in screen axes so the contact patch is always horizontal.
+      toy.animate?.([
+        { transform: 'none' },
+        { transform: 'translate(-2px, 2px) scale(1.11,.86) rotate(-8deg)', offset: .09, easing: 'ease-out' },
+        { transform: 'translate(11px, -18px) scale(.97,1.03) rotate(42deg)', offset: .26, easing: 'ease-in' },
+        { transform: 'translate(22px, 2px) scale(1.13,.86) rotate(89deg)', offset: .43, easing: 'ease-out' },
+        { transform: 'translate(25px, -7px) scale(1) rotate(102deg)', offset: .54, easing: 'ease-in' },
+        { transform: 'translate(23px, 1px) scale(1.06,.93) rotate(92deg)', offset: .65, easing: 'ease-out' },
+        { transform: 'translate(-2px, 0) scale(1) rotate(-8deg)', offset: .92 },
+        { transform: 'none' }
+      ], { duration: 860, easing: 'linear' });
       let looked = 0;
       for (const actor of getActors?.()?.values?.() || []) if (glance(actor, x)) looked++;
       return looked;
@@ -129,7 +149,7 @@
         toy.removeEventListener('click', toss);
         toy.remove();
         for (const mark of hearts) mark.remove();
-        hearts.clear(); strokes.clear(); last.clear();
+        hearts.clear();
       }
     });
   }

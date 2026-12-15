@@ -51,7 +51,7 @@
     return seed >>> 0;
   }
 
-  function create({ document, parent, body, defs, id, canStart }) {
+  function create({ document, parent, body, defs, id, canStart, onReady }) {
     const node = (tag, attributes, owner) => {
       const element = document.createElementNS(NS, tag);
       for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, String(value));
@@ -63,6 +63,7 @@
     const group = node('g', { class: 'cp-emotes', 'clip-path': 'url(#' + clip.id + ')', 'data-ready': 'false' }, parent);
     const image = node('image', { x: LEFT, y: TOP, width: SPAN * COLUMNS, height: SPAN * ROWS, opacity: 0, 'data-pixel-emote': '' }, group);
     image.style.setProperty('--cp-walk-cels', String(CLIPS.walk.frames));
+    image.style.setProperty('--cp-walk-cell', SPAN + 'px');
     image.style.setProperty('--cp-walk-strip-width', CLIPS.walk.frames * SPAN + 'px');
     let config = {}, owner = null, probe = null, idleTime = null, ready = false, destroyed = false;
 
@@ -122,6 +123,7 @@
         if (destroyed || probe !== request || ready || request.naturalWidth !== SPAN * COLUMNS || request.naturalHeight !== SPAN * ROWS) return;
         ready = true;
         group.setAttribute('data-ready', 'true');
+        onReady?.();
         refresh();
       };
       probe.onload = decoded;
@@ -131,7 +133,7 @@
 
     function update(next) {
       const speciesChanged = config.species !== next.species;
-      if (speciesChanged || config.identity !== next.identity || next.disabled) {
+      if (speciesChanged || config.identity !== next.identity || next.disabled || next.priority && !locked()) {
         stop();
         idleTime = null;
       } else if (!next.idle && owner?.name === 'idle') {
@@ -146,7 +148,7 @@
     function locked() { return Boolean(owner) && CLONE_CLIPS.includes(owner.name); }
     function cue(name, direction) {
       if (!ready || !canStart() || owner?.name === 'rare' && name !== 'rare') return false;
-      if (locked() && !CLONE_CLIPS.includes(name)) return false;
+      if ((config.priority || locked()) && !CLONE_CLIPS.includes(name)) return false;
       const clipName = name === 'glance' ? (direction < 0 ? 'glance-left' : 'glance-right') : name;
       if (clipName === 'walk' || !Object.hasOwn(CLIPS, clipName)) return false;
       const duration = CLIPS[clipName].total, timeline = [];

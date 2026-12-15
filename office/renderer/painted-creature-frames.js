@@ -21,23 +21,66 @@
   const MANIFEST = Manifest && typeof Manifest === 'object' ? Manifest : { cell: 512, span: 120, baseline: 440, blend: 150, strips: {} };
   const SPAN = MANIFEST.span || 120, FRAME_LEFT = ATLAS_LEFT + ATLAS_BODY / 2 - SPAN / 2, FRAME_TOP = FEET_Y - (MANIFEST.baseline || 440) * SPAN / (MANIFEST.cell || 512);
   function strip(species, activity) { return MANIFEST.strips?.[species]?.[activity] || null; }
+  // Use only the poses painted for this activity. Repeat the authored pass,
+  // a shorter burst, a deliberate inspection and a return to pace. The wheel
+  // must keep turning; the waits and error have their own unmodified timing.
+  const INSPECT = { coding: 2, reading: 0, searching: 1, planning: 2, designing: 2, testing: 2, building: 1, running: null };
+  const TEMPO = {
+    folio: { burst: .78, study: 670 }, ink: { burst: .70, study: 490 },
+    moss: { burst: .87, study: 860 }, thread: { burst: .65, study: 420 }, glow: { burst: .74, study: 560 }
+  };
+  function workPhrase(species, activity, entry) {
+    if (!Object.hasOwn(INSPECT, activity)) return entry;
+    const { burst, study } = TEMPO[species], focus = INSPECT[activity];
+    const sequence = [], beats = [], cuts = [], holds = [];
+    let duration = 0;
+    function pass(timeScale, inspect = false, order = entry.sequence.keys()) {
+      for (const i of order) {
+        const key = entry.sequence[i], pause = inspect && key === focus ? study : 0;
+        if (entry.cuts.includes(i)) cuts.push(sequence.length);
+        sequence.push(key);
+        beats.push(duration);
+        holds.push(pause);
+        duration += pause + Math.round(((entry.beats[i + 1] ?? 1) - entry.beats[i]) * entry.duration * timeScale);
+      }
+    }
+    // Coding's first two keys form a complete tap. Change the count before
+    // switching paws without cutting a keypress or playing the action backwards.
+    pass(1);
+    pass(burst, false, activity === 'coding' ? [0, 1, 0, 1, 2, 3, 4, 5] : undefined);
+    pass(1.1, true, activity === 'coding' ? [0, 1, 4, 5] : undefined);
+    pass((1 + burst) / 2);
+    return { ...entry, duration, sequence, beats: beats.map(ms => ms / duration), cuts, holds };
+  }
+  const programs = new WeakMap();
+  function program(species, activity, entry) {
+    if (!programs.has(entry)) {
+      const phrase = workPhrase(species, activity, entry);
+      programs.set(entry, { duration: phrase.duration, images: tracks(phrase), sway: motion(phrase) });
+    }
+    return programs.get(entry);
+  }
   // Opacity tracks for one strip: each step shows its key from its beat to
   // the next beat; a step enters by a `blend` ms cross-dissolve unless it is
   // listed in `cuts`, when it lands as a hard cut.
   function tracks(entry) {
     const n = entry.sequence?.length || entry.frames, sequence = entry.sequence || Array.from({ length: n }, (_, i) => i);
-    const beats = entry.beats || sequence.map((_, i) => i / n), cuts = new Set(entry.cuts || []), b = Math.min(.45 / n, (MANIFEST.blend || 150) / entry.duration);
-    const steps = sequence.map((key, j) => ({ key, start: beats[j], end: j + 1 < n ? beats[j + 1] : 1, cutIn: cuts.has(j), cutOut: cuts.has((j + 1) % n) }));
-    const value = (step, t) => {
-      const ramp = (from, to, at) => Math.max(0, Math.min(1, (at - from) / (to - from)));
-      const inside = (t) => t >= step.start && t < step.end ? (step.cutIn || t >= step.start + b ? 1 : ramp(step.start, step.start + b, t)) : 0;
-      const tail = (t) => !step.cutOut && t >= step.end && t < step.end + b ? 1 - ramp(step.end, step.end + b, t) : 0;
-      return Math.max(inside(t), tail(t), inside(t + 1), tail(t + 1));
-    };
-    const points = new Set([0, 1]);
-    for (const step of steps) for (const t of [step.start, step.start + b, step.end, step.end + b]) { const w = ((t % 1) + 1) % 1; points.add(+w.toFixed(5)); if (step.cutIn || step.cutOut) points.add(+Math.max(0, w - 1e-4).toFixed(5)); }
-    const offsets = [...points].sort((x, y) => x - y);
-    return Array.from({ length: entry.frames }, (_, key) => offsets.map(offset => ({ offset, opacity: +Math.max(...steps.filter(step => step.key === key).map(step => value(step, offset === 1 ? 1 - 1e-9 : offset)), 0).toFixed(4), easing: 'linear' })));
+    const beats = entry.beats || sequence.map((_, i) => i / n), cuts = new Set(entry.cuts || []);
+    const blend = Math.min(.45 / n, (MANIFEST.blend || 150) / entry.duration);
+    const images = Array.from({ length: entry.frames }, () => []);
+    // Write each transition to every layer together. Keeping the actual beat
+    // offset avoids rounding a hard cut into the preceding key on long loops.
+    function show(offset, visible, easing) {
+      images.forEach((track, key) => track.push({ offset, opacity: Number(key === visible), easing }));
+    }
+    sequence.forEach((key, i) => {
+      const start = beats[i], end = beats[i + 1] ?? 1;
+      const cut = cuts.has(i);
+      if (!cut) show(start, sequence[(i + n - 1) % n], 'linear');
+      show(cut ? start : start + Math.min(blend, (end - start) * .9), key, 'step-end');
+    });
+    show(1, cuts.has(0) ? sequence[0] : sequence[n - 1], 'linear');
+    return images;
   }
   // Whole-body annotations per key (§4.2), interpolated from step to step so
   // the lean, dip or sway continues while the painted keys dissolve.
@@ -45,7 +88,12 @@
     if (!Array.isArray(entry.motion) || !entry.motion.length) return null;
     const n = entry.sequence?.length || entry.frames, sequence = entry.sequence || Array.from({ length: n }, (_, i) => i);
     const beats = entry.beats || sequence.map((_, i) => i / n);
-    const frames = sequence.map((key, j) => K(beats[j], entry.motion[key] || {}));
+    const frames = [];
+    sequence.forEach((key, j) => {
+      const pose = entry.motion[key] || {};
+      frames.push(K(beats[j], pose));
+      if (entry.holds?.[j]) frames.push(K(beats[j] + entry.holds[j] / entry.duration, pose));
+    });
     return [...frames, K(1, entry.motion[sequence[0]] || {})];
   }
   const SINE = 'cubic-bezier(.37,0,.63,1)', ORGANIC = 'cubic-bezier(.4,0,.2,1)', SETTLE = 'cubic-bezier(.2,.8,.3,1)', SNAP = 'cubic-bezier(.6,0,.9,.6)';
@@ -176,17 +224,14 @@
       painted = entry; paintedKey = nextKey;
       // Quiet preferences get the first key as a still tableau: no reels.
       if (still || typeof images[0].animate !== 'function') { style(images[0], 'opacity', '1'); return; }
-      const at = Number.isFinite(phase) ? ((phase % entry.duration) + entry.duration) % entry.duration : 0;
-      reels = tracks(entry).map((frames, k) => { const reel = images[k].animate(frames, { duration: entry.duration, iterations: Infinity, easing: 'linear', fill: 'both' }); reel.currentTime = at; return reel; });
-      const sway = motion(entry);
-      if (sway && typeof pose.animate === 'function') { const reel = pose.animate(sway, { duration: entry.duration, iterations: Infinity, easing: 'linear', fill: 'both' }); reel.currentTime = at; reels.push(reel); }
+      const { duration, images: fades, sway } = program(species, activity, entry);
+      const at = Number.isFinite(phase) ? ((phase % duration) + duration) % duration : 0;
+      const timing = { duration, iterations: Infinity, easing: 'linear', fill: 'both' };
+      reels = fades.map((frames, k) => { const reel = images[k].animate(frames, timing); reel.currentTime = at; return reel; });
+      if (sway && typeof pose.animate === 'function') { const reel = pose.animate(sway, timing); reel.currentTime = at; reels.push(reel); }
     }
     function stopLoop() { if (loop) { loop.cancel(); loop = null; } key = ''; }
     function stopBlink() { if (blink) { blink.cancel(); blink = null; } blinkKey = ''; if (lid) style(lid, 'transform', 'none'); }
-    function hold(activity) {
-      const sig = signature(species, activity);
-      style(pose, 'transform', sig ? sig.frames[0].transform : 'none');
-    }
     function eyes(poseIndex) { return EYES[species]?.[poseIndex] || null; }
     function placeLid(poseIndex) {
       if (!lid || !lidClip) return null;
@@ -203,19 +248,19 @@
       // props for its activity; the signature stays the fallback.
       const live = animate && !walking && !quiet;
       if (allowPainted && !walking && (live || quiet) && ready(activity)) paint(activity, phase, !live); else stopPainted();
-      const sig = live && !painted ? signature(species, activity) : null;
-      const nextKey = sig ? [species, activity, sig.duration].join('|') : '';
+      const fallback = !painted && !walking && (quiet || live) && Object.hasOwn(FAMILIES, activity);
+      const nextKey = fallback ? [species, activity, quiet ? 'still' : 'live'].join('|') : '';
       attribute(pose, 'data-family', FAMILIES[activity] || 'idle');
-      if (nextKey !== key || !sig) {
+      if (nextKey !== key) {
         stopLoop();
-        if (sig && typeof pose.animate === 'function') {
+        const sig = fallback ? signature(species, activity) : null;
+        if (sig && live && typeof pose.animate === 'function') {
           style(pose, 'transform', 'none');
           loop = pose.animate(sig.frames, { duration: sig.duration, iterations: Infinity, easing: 'linear', fill: 'both' });
           const at = Number.isFinite(phase) ? ((phase % sig.duration) + sig.duration) % sig.duration : 0;
           loop.currentTime = at;
-          key = nextKey;
-        } else if (quiet && !walking && !painted) hold(activity);
-        else style(pose, 'transform', 'none');
+        } else style(pose, 'transform', sig ? sig.frames[0].transform : 'none');
+        key = nextKey;
       }
       const rect = placeLid(poseIndex);
       // Standby owns the body as a sleeping tableau; a dozing creature does not blink.

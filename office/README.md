@@ -4,6 +4,30 @@
 
 在闲置屏幕上，观察你的 Agent 团队协作。
 
+## Jarvis · 当前源码预览 / Source preview
+
+新版默认打开 Jarvis。没有任务时，屏幕中央只有一团粒子。每个独立主会话对应一个等大的形体，子任务沿所属形体运动。多条子任务轨迹每 13 秒分批轮换，优先保留需要处理的任务。工作结束后，形体重新合一。等待回复时会出现琥珀色提示，错误会显示红色裂纹和文字。画面会自动随香港时间在水墨、琥珀和冰蓝之间切换，也可以固定配色。隐藏窗口会暂停粒子时钟，减少动态或低功耗模式会让粒子静止。
+
+同一会话在编码、阅读、运行和测试间切换时，文字立即更新，粒子沿当前轨迹逐渐转向新的形态。子任务在粒子流淡出前恢复时会沿用原来的轨迹。等待回复和错误提示会立即变色。
+
+光团约每 8.4 秒呼吸一次。待机时会逐渐演出鲸跃、展翅和粒子时钟，再从十个主题的一千段梦境中打乱顺序播放。一段约 16 至 18 秒，两段之间保留 15 至 37 秒的慢呼吸。每到一刻、半点、三刻会短暂显示时钟。整点前 16 秒显示时钟，整点开始约 12 秒无声烟花。若有真实任务、待处理事项或未归属的子任务，梦境会让出画面。工作中错过的报时不会补播。
+
+底部从左到右显示 Codex、Cursor 和 Antigravity 的剩余额度。外环对应下方百分比，内环对应另一组已报告的额度。多组数据每 15 秒轮换，减少动态或低功耗模式固定在首组。虚线表示没有可用数据，星号表示报告已过期。日常观察只读取 Codex 本地日志和 CodexBar 提供的本地报告。只有主动使用详情中的查询按钮，才会调用本机已登录的工具查询额度，可能联网。右侧保留活跃数和今日、本周 Token 统计，打开可查看历史。
+
+Jarvis is the default view in this source build. Each independent main session gets an equal particle form. Subtasks flow around their own parent, with up to three paths shown together. The forms reunite as work ends. Waiting and errors keep a visible text label. The palette follows Hong Kong daylight unless pinned. Hidden windows pause motion. Reduced motion and low power keep the display still.
+
+As a session switches between coding, reading, running and testing, the label updates immediately while the particles keep moving into the new shape. A subtask that returns before its trail fades picks up where it left off. Waiting and error colours appear immediately.
+
+The centered gauges show remaining Codex, Cursor and Antigravity quota. The outer arc matches the percentage below it. Additional reported windows rotate every 15 seconds. Dots mean no report and an asterisk marks a stale report. Passive observation reads local Codex logs and available [CodexBar reports](https://github.com/steipete/CodexBar/blob/main/docs/widgets.md). An explicit check can use [Antigravity CLI](https://antigravity.google/docs/cli/commands/usage/) or [CodexBar CLI](https://github.com/steipete/CodexBar/blob/main/docs/cli.md) and may access the network.
+
+When idle, a sparse field breathes on an 8.4-second cycle. The whale, falcon and particle clock introduce a shuffled collection of 1,000 scenes in ten themes. Between encounters the field rests for 15 to 37 seconds. The clock returns on quarter hours and before the top of the hour. Silent fireworks mark the hour. Work and alerts take priority. Missed signals are skipped.
+
+Generate the standalone Chinese dream gallery with `node office/scripts/jarvis-atlas.cjs .release-reviews/jarvis/Jarvis-Dream-Atlas.html`. It uses the same geometry as the app and runs offline with no session data.
+
+Run `npm --prefix office run test:jarvis` and `npm --prefix office run verify:jarvis` from the repository root for focused checks. The Electron fixture uses simulated sessions and quotas. It samples the GPU output every five seconds over a simulated half hour for a main form and a child path.
+
+## Earlier releases / 历史版本
+
 **Pixel and Painted avatars / 像素与手绘伙伴**
 
 A local macOS studio for watching real, independent AI sessions inhabit a little room. Designed for a five-inch 1280×720 secondary display.

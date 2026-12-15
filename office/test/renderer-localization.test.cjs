@@ -18,10 +18,10 @@ function context(language='en'){
 function summary(c,{roots=0,helpers=0,quiet=0,scale=1,requested=1,overflow=0}={}){
  c.currentPage.overflowIds=Array.from({length:overflow},(_,i)=>'waiting-'+i);c.bodyIds=new Set(c.currentPage.overflowIds);
  Object.assign(c,{rootCount:roots,helpers,quiet,roomSessions:Array.from({length:roots+helpers},()=>({})),uniformScale:scale,settings:{agentScale:requested},overflowIds:new Set(c.currentPage.overflowIds),foldedCount:0});
- vm.runInContext('{'+summaryPath+'}',c);return c.nodes.get('room-summary');
+ vm.runInContext('{'+summaryPath+'updateSignalSummary();}',c);return c.nodes.get('room-summary');
 }
 function titles(c,title){
- c.session={title,provider:'codex'};c.actor={button:node()};c.copy=node();
+ c.session={title,provider:'codex'};c.name=c.displayName(c.session);c.actor={button:node()};c.copy=node();
  for(const prefix of ["    actor.button.setAttribute('aria-label',", "    text($('inspect-title'),", "      copy.append(element('strong',"]){
   const statement=source.split('\n').find(line=>line.startsWith(prefix));assert.ok(statement,'actual renderer title call site exists');vm.runInContext(statement,c);
  }

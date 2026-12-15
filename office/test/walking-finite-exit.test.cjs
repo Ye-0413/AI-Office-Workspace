@@ -6,7 +6,7 @@ function fn(name){const start=source.search(new RegExp('  (?:async )?function '+
 const session=(id,patch={})=>({id,provider:'codex',status:'active',activity:'coding',...patch});
 function actor(id,patch={}){return{id,session:session(id),helper:false,entryPending:false,position:{x:30,y:69},serial:7,spec:{stale:false},node:{dataset:{}},...patch};}
 function harness(rows=[],present=[]){const actors=new Map(rows.map(a=>[a.id,a])),snapshot={sessions:rows.map(a=>a.session)},jobs=[];let refreshed=0;
- const context={Scene,actors,snapshot,companionRegistry:null,destroyed:false,deferredPhysicalScale:null,helperScale:1,foldedHelperIds:new Set(),foldedClonesByRoot:new Map(),physicalFootprints:new Map(),document:{hidden:false},nativeWindowHidden:false,currentPage:{visible:present},cloneLedger:{parentChain:id=>{const chain=[],seen=new Set([id]);let s=snapshot.sessions.find(s=>s.id===id)||actors.get(id)?.session;while(s?.parentId&&!seen.has(s.parentId)){const parentId=s.parentId;seen.add(parentId);chain.push(parentId);s=snapshot.sessions.find(s=>s.id===parentId)||actors.get(parentId)?.session;}return chain;}},relatedClones:a=>[...actors.values()].filter(b=>b.helper&&context.cloneLedger.parentChain(b.id).includes(a.id)),pinnedDockIds:()=>new Set(),hasBodyActivity:s=>!Scene.isClosed(s)&&!s.disconnected&&s.status!=='stale'&&['active','waiting'].includes(s.status)&&s.activity!=='idle',queueLayoutRefresh:()=>refreshed++,queueMicrotask:f=>jobs.push(f)};
+ const context={Scene,wallReserved:Scene.CLOCK_RESERVED,actors,snapshot,companionRegistry:null,destroyed:false,deferredPhysicalScale:null,helperScale:1,foldedHelperIds:new Set(),foldedClonesByRoot:new Map(),physicalFootprints:new Map(),document:{hidden:false},nativeWindowHidden:false,currentPage:{visible:present},cloneLedger:{parentChain:id=>{const chain=[],seen=new Set([id]);let s=snapshot.sessions.find(s=>s.id===id)||actors.get(id)?.session;while(s?.parentId&&!seen.has(s.parentId)){const parentId=s.parentId;seen.add(parentId);chain.push(parentId);s=snapshot.sessions.find(s=>s.id===parentId)||actors.get(parentId)?.session;}return chain;}},relatedClones:a=>[...actors.values()].filter(b=>b.helper&&context.cloneLedger.parentChain(b.id).includes(a.id)),pinnedDockIds:()=>new Set(),hasBodyActivity:s=>!Scene.isClosed(s)&&!s.disconnected&&s.status!=='stale'&&['active','waiting'].includes(s.status)&&s.activity!=='idle',queueLayoutRefresh:()=>refreshed++,queueMicrotask:f=>jobs.push(f)};
  // This legacy fixture has no finite slot-transfer owner.
   Object.assign(context,{transferOwner:null,transferAvailable:()=>false,transferEligible:()=>new Set(),revokeTransfer:()=>{},queueTransferContinuation:()=>{}});
   vm.createContext(context);vm.runInContext(fn('sceneHidden')+fn('finiteExitIds'),context);return{context,actors,snapshot,jobs,read:()=>Array.from(context.finiteExitIds(present)),refreshes:()=>refreshed};}
@@ -29,12 +29,33 @@ test('holding and named return docks stay physical; a fresh same-ID body revokes
  h.snapshot.sessions[0]=session('main',{status:'closed',parentId:'late-observed-parent'});assert.equal(h.context.finiteExitIds([]).has('main'),false,'a newly observed parent relationship cannot keep borrowing the old main classification');
 });
 test('scene input receives the exact immutable-by-copy finite set; ordinary isolated calls do not invent exits',()=>{
- const h=harness(),c=h.context;Object.assign(c,{settings:{agentScale:1,sceneVenue:'workshop'},currentPage:{requestedScale:1},seats:new Map(),uniformScale:.4,actorFootprints:new Map(),CLOCK_RESERVED:[],closingDockPairs:()=>new Map(),openingDockPairs:()=>new Map(),currentPosition:a=>a.position,canYieldAtStation:()=>true,endpointParent:()=>null});
+ const h=harness(),c=h.context;Object.assign(c,{settings:{agentScale:1,sceneVenue:'workshop'},currentPage:{requestedScale:1},seats:new Map(),uniformScale:.4,actorFootprints:new Map(),closingDockPairs:()=>new Map(),openingDockPairs:()=>new Map(),currentPosition:a=>a.position,canYieldAtStation:()=>true,endpointParent:()=>null});
  vm.runInContext(fn('sceneOptions'),c);const ids=new Set(['main']),result=c.sceneOptions([],ids);assert.deepEqual(Array.from(result.finiteExitIds),['main']);ids.clear();assert.deepEqual(Array.from(result.finiteExitIds),['main']);assert.equal(c.sceneOptions().finiteExitIds.size,0);
+ assert.equal(result.reservedRects,Scene.CLOCK_RESERVED);
+});
+test('a larger wall waits for the clone and its return before updating both routing and layout bounds',()=>{
+ const {context:c}=harness(),calls=[];
+ let busy=true,awaiting=true;
+ Object.assign(c,{
+  settings:{wallDisplay:'weekly'},activeWallDisplay:'original',WALL_SCALES:{original:1,weekly:1.35},
+  hasFiniteClone:()=>busy,cloneAwaitingReturn:()=>awaiting,
+  cancelPhysicalRoutes:()=>calls.push('cancel'),clearActors:options=>{assert.equal(options.readmission,true);calls.push('readmit');},
+  makeTraffic:()=>{calls.push('traffic');return {reservedRects:c.wallReserved};},
+  $:id=>{assert.equal(id,'activity-stats');return {offsetLeft:278};},world:{dataset:{},style:{setProperty(){}}},
+  currentPage:{},seats:new Map(),uniformScale:.4,actorFootprints:new Map(),closingDockPairs:()=>new Map(),openingDockPairs:()=>new Map()
+ });
+ vm.runInContext(['sceneOptions','syncWallDisplay'].map(fn).join('\n'),c);
+ c.syncWallDisplay();busy=false;c.syncWallDisplay();
+ assert.deepEqual(calls,[]);assert.equal(c.sceneOptions().reservedRects,Scene.CLOCK_RESERVED);
+ awaiting=false;c.syncWallDisplay();c.syncWallDisplay();
+ assert.deepEqual(calls,['cancel','readmit','traffic']);
+ assert.equal(c.world.dataset.wallDisplay,'weekly');
+ assert.deepEqual({...c.wallReserved[0]},{left:276,top:92,right:1030,bottom:241});
+ assert.equal(c.sceneOptions().reservedRects,c.traffic.reservedRects);
 });
 test('a pending size preference retains the current physical scale in both allocator bounds until finite clones finish',()=>{
  const h=harness(),c=h.context;
- Object.assign(c,{settings:{agentScale:1.35,sceneVenue:'workshop'},currentPage:{requestedScale:1.35,scaleCeiling:1.35},seats:new Map(),uniformScale:.65,actorFootprints:new Map(),CLOCK_RESERVED:[],closingDockPairs:()=>new Map(),openingDockPairs:()=>new Map(),currentPosition:a=>a.position,canYieldAtStation:()=>true,endpointParent:()=>null});
+ Object.assign(c,{settings:{agentScale:1.35,sceneVenue:'workshop'},currentPage:{requestedScale:1.35,scaleCeiling:1.35},seats:new Map(),uniformScale:.65,actorFootprints:new Map(),closingDockPairs:()=>new Map(),openingDockPairs:()=>new Map(),currentPosition:a=>a.position,canYieldAtStation:()=>true,endpointParent:()=>null});
  vm.runInContext(fn('sceneOptions'),c);
  const normal=c.sceneOptions();assert.equal(normal.requestedScale,1.35);assert.equal(normal.maximumScale,1.35);
  c.deferredPhysicalScale=.65;
@@ -135,8 +156,8 @@ test('a confirmed finite main waiting for its own exit never becomes a temporary
 test('the full production render sends first-frame absent/closed exit evidence before reconciliation and excludes a newly observed descendant',()=>{
  const root=actor('retiring',{session:session('retiring',{status:'closed'})}),retained=actor('retained'),h=harness([root,retained],[retained.session]),c=h.context,dom=new Map();let captured,measured,reconciled=0;
  const node=()=>({dataset:{},style:{},textContent:'',firstElementChild:{},replaceChildren(){},querySelector(){return this;}}),noop=()=>{};
- Object.assign(c,{sizeStability:require('../lib/size-stability.js').create(),$:id=>{if(!dom.has(id))dom.set(id,node());return dom.get(id);},office:node(),language:'zh',settings:{agentScale:1,sceneVenue:'workshop'},attendanceModel:{update:()=>({present:[retained.session],retired:['retiring']})},attendance:{present:[]},restedClones:new Set(),cloneLedger:{...c.cloneLedger,update:noop,rootFor:id=>id},Family:{foldedHelpers:require('../lib/family-model.js').foldedHelpers,build:()=>({info:new Map(),byId:new Map()})},familyGraph:{info:new Map()},paletteRegistry:{update:noop},measureActorFootprints:sessions=>{measured=sessions.map(s=>s.id);},selectedProject:'',roomSelectionExplicit:false,rooms:[],element:node,actorFootprints:new Map(),CLOCK_RESERVED:[],seats:new Map(),uniformScale:.4,closingDockPairs:()=>new Map(),openingDockPairs:()=>new Map(),canYieldAtStation:()=>true,endpointParent:()=>null,currentPosition:b=>b.position,
+ Object.assign(c,{sizeStability:require('../lib/size-stability.js').create(),$:id=>{if(!dom.has(id))dom.set(id,node());return dom.get(id);},office:node(),language:'zh',settings:{agentScale:1,sceneVenue:'workshop',wallDisplay:'original'},activeWallDisplay:'original',settledLayoutKey:()=>null,attendanceModel:{update:()=>({present:[retained.session],retired:['retiring']})},attendance:{present:[]},restedClones:new Set(),cloneLedger:{...c.cloneLedger,update:noop,rootFor:id=>id},Family:{foldedHelpers:require('../lib/family-model.js').foldedHelpers,build:()=>({info:new Map(),byId:new Map()})},familyGraph:{info:new Map()},paletteRegistry:{update:noop},measureActorFootprints:sessions=>{measured=sessions.map(s=>s.id);},selectedProject:'',roomSelectionExplicit:false,rooms:[],element:node,actorFootprints:new Map(),seats:new Map(),uniformScale:.4,closingDockPairs:()=>new Map(),openingDockPairs:()=>new Map(),canYieldAtStation:()=>true,endpointParent:()=>null,currentPosition:b=>b.position,
   hasFiniteClone:()=>false,cloneAwaitingReturn:()=>false,WalkingLayout:{scaleHelperFootprints:require('../lib/walking-layout.js').scaleHelperFootprints,layoutFullSizeWalking:(sessions,options)=>{captured=options;assert.equal(reconciled,0,'proof precedes depart');return{seats:new Map(),pathsById:new Map(),uniformScale:.4,pages:1};}},reconcileActors:()=>reconciled++,renderConnections:noop,renderRoster:noop,renderInspector:noop,updateSignalSummary:noop,text:noop,tr:value=>value,I18n:require('../lib/i18n-model.js'),previousAttention:new Set(),refreshQuietPresentation:noop,venueStage:null,festivalStage:null,themeEnvironment:null,social:null,stationArrival:null});
- vm.runInContext(fn('nameplateMode')+fn('sceneOptions')+fn('render'),c);c.render();assert.deepEqual(Array.from(captured.finiteExitIds),['retiring']);assert.equal(reconciled,1);assert.deepEqual(Array.from(measured),['retained','retiring'],'a true on-floor exit body needs the current-language full plate measurement too');
+ vm.runInContext(['nameplateMode', 'sceneOptions', 'syncWallDisplay', 'render'].map(fn).join('\n'),c);c.render();assert.deepEqual(Array.from(captured.finiteExitIds),['retiring']);assert.equal(reconciled,1);assert.deepEqual(Array.from(measured),['retained','retiring'],'a true on-floor exit body needs the current-language full plate measurement too');
  const child=session('late',{parentId:'retiring'});h.snapshot.sessions.push(child);c.attendanceModel.update=()=>({present:[retained.session,child],retired:['retiring']});reconciled=0;c.render();assert.equal(captured.finiteExitIds.size,0);
 });

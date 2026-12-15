@@ -30,6 +30,7 @@ function fixture(id='folio',api=Creature,originalFilter=''){
     replaceChildren(){writes++;this.children=[];}
     remove(){writes++;if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(n=>n!==this);this.parentNode=null;}
     querySelector(selector){return this.querySelectorAll(selector)[0]||null;}
+    closest(selector){return selector.split(',').some(name=>this.classList.contains(name.slice(1))) ? this : this.parentNode?.closest(selector)||null;}
     querySelectorAll(selector){const result=[];const match=n=>selector.startsWith('.')?n.classList.contains(selector.slice(1)):n.tagName===selector;function walk(n){for(const child of n.children){if(match(child))result.push(child);walk(child);}}walk(this);return result;}
     getAnimations(){return animations.filter(a=>a.playState!=='idle');}
     animate(frames,timing){return motion(this,{frames,timing});}
@@ -169,6 +170,78 @@ test('a walking material change keeps the distance phase without reviving a repl
   f.controller.destroy();
 });
 
+function decodeEmotes(f) {
+  const { SPAN, COLUMNS, ROWS } = require('../renderer/creature-emotes.js');
+  const probe = f.nodes.find(node => node.src.includes('pixel-emotes-'));
+  probe.naturalWidth = SPAN * COLUMNS;
+  probe.naturalHeight = SPAN * ROWS;
+  probe.onload();
+}
+
+test('a late atlas decode retires the toe fallback without restarting the distance phase', () => {
+  const f = fixture('thread'), owner = {};
+  f.controller.update(observed(), { walking: true });
+  const foot = f.motion(f.layer, { name: 'cp-walk-left' }), strip = f.motion(f.layer, { name: 'cp-walk-cels' });
+  const advance = distanceWorld => f.controller.locomotion({ owner, distanceWorld, speedWorld: 200, directionX: 1 });
+  advance(0); advance(96);
+  assert.equal(foot.currentTime, 300);
+  foot.cancel(); // The decoded sheet removes the fallback CSS animation.
+  decodeEmotes(f);
+  advance(144);
+  assert.equal(foot.currentTime, 300);
+  assert.equal(foot.playState, 'idle');
+  assert.equal(strip.currentTime, 450);
+  assert.equal(strip.playState, 'paused');
+  f.controller.destroy();
+});
+
+test('a request interrupts the loaded pixel expression and retains its own visible gesture', () => {
+  const f = fixture('folio');
+  emit(f.source, 'load');
+  f.controller.update(observed(), { now: 100 });
+  decodeEmotes(f);
+  const gesture = f.layer.querySelector('.cp-gesture');
+  const active = () => f.animations.filter(a => a.effect.target === gesture && a.playState !== 'idle');
+  assert.equal(f.controller.cue('tool-success'), true);
+  assert.equal(active().length, 1);
+  const events = [{ eventId: 'concurrent', event: 'tool-end', at: 200, outcome: 'success' }];
+  f.controller.update(observed('coding', { attention: true, events }), { now: 200 });
+  assert.equal(active().length, 0, 'the question marker is never swapped for a success or startle cel');
+  assert.equal(f.controller.cue('rare'), false);
+  f.controller.update(observed('error', { events }), { now: 210 });
+  assert.equal(f.controller.cue('startle'), true);
+  assert.equal(active().length, 0, 'the error cue moves the body without replacing the error');
+  f.controller.update(observed('coding', { events }), { now: 220 });
+  assert.equal(active().length, 0, 'consumed events do not replay after a request');
+  assert.equal(f.controller.cue('tool-success'), true);
+  f.controller.destroy();
+});
+
+test('only a released route at rest lands once, with requests and low power taking precedence', () => {
+  const f = fixture('ink'), travel = f.layer.querySelector('.cp-travel');
+  const landings = () => f.animations.filter(a => a.effect.target === travel);
+  emit(f.source, 'load');
+  function arrive(speedWorld, session = observed(), options = {}) {
+    const owner = {};
+    f.controller.update(observed(), { walking: true });
+    f.controller.locomotion({ owner, distanceWorld: 0, speedWorld: 0, directionX: 1 });
+    f.controller.locomotion({ owner, distanceWorld: 100, speedWorld, directionX: 1 });
+    f.controller.locomotion(null, owner);
+    f.controller.update(session, options);
+  }
+  arrive(0);
+  f.controller.update(observed('coding', { title: 'new metadata' }));
+  assert.equal(landings().length, 1);
+  assert.equal(landings()[0].effect.getTiming().duration, 340);
+  f.controller.update(observed('waiting-user'));
+  assert.equal(landings()[0].playState, 'idle');
+  arrive(0, observed('waiting-user'));
+  arrive(0, observed(), { lowPower: true });
+  arrive(80);
+  assert.equal(landings().length, 1, 'interrupted and suppressed arrivals do not queue a rebound');
+  f.controller.destroy();
+});
+
 test('a request gets one finite material response, suppressed quiet episodes do not replay on resume',()=>{
   const f=fixture('glow');emit(f.source,'load');f.controller.update(observed(),{now:0});
   // Only the finite reaction on .cp-motion is a response; family loops, the blink and pose dissolves are not.
@@ -279,6 +352,62 @@ function reactionFixture(file,id){
   const api=context.OfficeCreaturePerformance||context.OfficePaintedCreaturePerformance,f=fixture(id,api);
   f.document.defaultView.CustomEvent=CustomEvent;const heard=[];f.actor.addEventListener('office-reaction',event=>heard.push(event.detail.kind));
   emit(f.source,'load');return{f,calls,heard};
+}
+for (const file of ['creature-performance.js', 'painted-creature-performance.js']) {
+  test(file + ' protects current requests, failures and lifecycle changes from concurrent results', () => {
+    for (const [value, options = {}] of [
+      [observed('waiting-user')], [observed('coding', { attention: true })], [observed('error')],
+      [observed('testing', { status: 'stale' })], [observed('testing', { disconnected: true })],
+      [observed('testing', { closed: true })], [observed(), { departing: true }], [observed(), { stale: true }]
+    ]) {
+      const { f, calls, heard } = reactionFixture(file, 'thread');
+      const end = (at, observedActivity) => ({ eventId: String(at), event: 'tool-end', at, observedActivity, outcome: 'success' });
+      f.controller.update(observed(), { now: 100 });
+      f.controller.update(observed('testing', { events: [end(200, 'testing')] }), { now: 200 });
+      const previous = f.animations.find(a => a.effect.target === f.layer.querySelector('.cp-motion'));
+      assert.equal(previous.playState, 'running');
+      const events = [end(300, 'testing'), end(301, 'coding')];
+      f.controller.update({ ...value, events }, { ...options, now: 301 });
+      assert.equal(previous.playState, 'idle', 'an already-playing celebration was cancelled');
+      assert.equal(f.controller.cue('tool-success'), false);
+      assert.equal(f.controller.cue('glance'), false);
+      f.controller.update({ ...value, events: [...events, end(400, 'coding')] }, { ...options, now: 400 });
+      f.controller.update(observed('coding', { events: [end(400, 'coding')] }), { now: 401 });
+      assert.deepEqual(heard, ['celebrate']);
+      assert.deepEqual(calls.cues.filter(kind => kind === 'tool-success'), ['tool-success']);
+      f.controller.destroy();
+    }
+  });
+
+  test(file + ' drives turn, weight and step length from the physical route and clears the pose in quiet mode', () => {
+    const { f } = reactionFixture(file, 'folio'), owner = {};
+    const travel = f.layer.querySelector('.cp-travel');
+    const loop = f.motion(f.layer, { name: file.startsWith('painted') ? 'painted-cp-walk-left' : 'cp-walk-cels' });
+    const step = (distanceWorld, speedWorld, directionX) =>
+      f.controller.locomotion({ owner, distanceWorld, speedWorld, directionX, bodyScale: .75 });
+    f.controller.update(observed(), { walking: true });
+    step(0, 0, 1); step(36, 240, 1);
+    assert.equal(loop.currentTime, 150);
+    assert.equal(travel.dataset.strideFacing, 'right');
+    assert.match(travel.style.getPropertyValue('transform'), /rotate\([1-9]/);
+    const writes = f.writes();
+    step(36, 240, 1);
+    assert.equal(f.writes(), writes, 'a repeated sample does not repaint');
+    step(36, 0, -1);
+    assert.equal(travel.style.getPropertyValue('transform'), 'none');
+    step(72, 240, -1);
+    assert.equal(loop.currentTime, 300, 'turning keeps the same route phase');
+    assert.equal(travel.dataset.strideFacing, 'left');
+    assert.match(travel.style.getPropertyValue('transform'), /rotate\(-/);
+    f.controller.update(observed(), { hidden: true, walking: true });
+    assert.equal(step(80, 240, -1), false);
+    assert.equal(loop.currentTime, 300);
+    f.controller.update(observed(), { walking: true, reducedMotion: true });
+    assert.equal(travel.style.getPropertyValue('transform'), '');
+    assert.equal(travel.getAttribute('data-stride-facing'), null);
+    assert.equal(step(90, 240, -1), false);
+    f.controller.destroy();
+  });
 }
 for(const file of ['creature-performance.js','painted-creature-performance.js'])test(file+' reacts only to explicit check results and long completed turns',()=>{
   const {f,calls,heard}=reactionFixture(file,'thread'),durations=()=>f.animations.map(a=>a.effect.getTiming().duration).filter(Boolean);

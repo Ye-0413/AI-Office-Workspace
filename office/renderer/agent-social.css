@@ -4,3 +4,13 @@
 /* Three additional room stories; static pixel-like contours, motion stays in
    the existing finite WAAPI owner, including quiet/context interruption. */
 .social-copper-gear{fill:#c99764;stroke:#785332;stroke-width:1.1}.social-slate-gear{fill:#8ca6a4;stroke:#536e72;stroke-width:1.1}.social-gear-hub{fill:#ead9ad;stroke:#765e3f;stroke-width:1}.social-gear-spokes{fill:none;stroke:#6d5a40;stroke-width:1}.social-fan-paper{fill:#b5c6a0;stroke:#71865e;stroke-width:1}.social-fan-paper-light{fill:#e3d4ae;stroke:#9e8b62;stroke-width:1}.social-bamboo-rib{fill:none;stroke:#8c7248;stroke-width:1}.social-fan-pin{fill:#c59b59;stroke:#7b6441;stroke-width:1}.social-breeze{fill:none;stroke:#d8e7d6;stroke-width:1.6}.social-tea-leaf{fill:#95b17c;stroke:#627c54;stroke-width:1}.social-orbit-paper-left{fill:none;stroke:#c8d6df;stroke-width:6}.social-orbit-paper-right{fill:none;stroke:#dacbdc;stroke-width:6}.social-orbit-fold{fill:none;stroke:#748caa;stroke-width:1}.social-orbit-star{fill:#f1d49a;stroke:#aa8752;stroke-width:1}.social-orbit-seam{fill:#e9d5a6;stroke:#968369;stroke-width:.8}
+/* A single crisp, short-lived response near each shoulder. */
+.social-echo{fill:#ffe9a8;stroke:#61472f;stroke-width:1.6;stroke-linejoin:round}
+[data-social-venue="teahouse"] .social-echo{fill:#c9e5a0;stroke:#3c543b}
+[data-social-venue="observatory"] .social-echo{fill:#fff2b7;stroke:#4c527b}
+.agent-social-vignette[data-compact="true"] .social-prop,
+.agent-social-vignette[data-compact="true"] .social-hand,
+.agent-social-vignette[data-compact="true"] .social-reaction{filter:none}
+.agent-social-vignette[data-compact="true"] :is(.social-hand,.social-echo,.social-plane,.social-blue-paper,.social-star-paper,.social-plate,.social-pastry,.social-cup,.social-magnet,.social-chime,.social-chime-card,.social-music-note){stroke-width:2.2;stroke:#473831}
+.agent-social-vignette[data-compact="true"] :is(.social-paper-lines,.social-palm-line,.social-blueprint-sketch){stroke-width:1.6}
+.agent-social-vignette[data-compact="true"] :is(.social-star-point,.social-star-line,.social-steam){stroke-width:2.8}

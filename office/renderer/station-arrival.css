@@ -17,3 +17,10 @@
 .station-arrival[data-palette="star"] .station-accent{fill:#e2c983;stroke:#9a8652}
 .station-arrival[data-palette="star"] .station-accent-line{stroke:#668f9e}
 @media(prefers-reduced-motion:reduce){.station-arrival-layer{display:none}}
+.station-arrival .station-marker{fill:#ffdc86;stroke:#553b2b;stroke-width:1.8;stroke-linejoin:round}
+.station-arrival[data-palette="star"] .station-marker{fill:#fff3b2;stroke:#425976}
+@media(max-width:1000px),(max-height:560px){
+  .station-arrival .station-line{stroke-width:1.8}
+  .station-arrival :is(.station-paper,.station-metal,.station-accent,.station-marker,.station-leaf){stroke-width:2.2}
+  .station-arrival :is(.station-steam,.station-accent-line){stroke-width:2.7}
+}

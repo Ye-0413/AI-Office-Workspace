@@ -10,7 +10,7 @@ const DISPLAY_SCALE = .65;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'office-families-'));
 app.setPath('userData', path.join(scratch, 'profile')); app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('force-color-profile', 'srgb');
-fs.writeFileSync(path.join(scratch, 'settings.json'), JSON.stringify({ language: 'zh', agentAppearance: 'original', agentScale: DISPLAY_SCALE, reducedMotion: true, idleVisitor: false, roomDesign: 'legacy', sceneTime: 'morning' }));
+fs.writeFileSync(path.join(scratch, 'settings.json'), JSON.stringify({ language: 'zh', agentAppearance: 'original', agentScale: DISPLAY_SCALE, reducedMotion: true, idleVisitor: false, workspaceView: 'office', roomDesign: 'legacy', sceneTime: 'morning' }));
 const settingStore = createSettings(scratch);
 let win, settings = settingStore.get();
 assert.equal(settings.agentAppearance, 'mixed', 'retired choices migrate to the scene policy');

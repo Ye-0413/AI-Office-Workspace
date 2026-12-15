@@ -173,7 +173,7 @@ test('station gallery certifies all twelve archived furniture programs and actua
 test('public pair gallery contains all twelve programs and complete source-bound 48fps samples',()=>{
  const Social=require('../lib/social-interactions.js'),Export=require('../scripts/render-social-previews.cjs');
  const manifest=require('../../docs/animations/social/manifest.json');
- assert.equal(manifest.version,'0.25.0'); // Renderer version used to record these samples.
+ assert.equal(manifest.version,'0.25.1'); // Renderer version used to record these samples.
  assert.deepEqual(Object.keys(manifest.sourceHashes).sort(),[...Export.SOURCES].sort());
  for(const [file,hash] of Object.entries(manifest.sourceHashes)) assert.equal(sha256(fs.readFileSync(path.join(repo,file))),hash,file);
  assert.equal(manifest.sampling.fps,48);assert.equal(manifest.sampling.frames,168);

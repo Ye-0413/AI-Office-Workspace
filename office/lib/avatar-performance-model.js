@@ -30,6 +30,86 @@
     return JSON.stringify([provider, String(session.id || session.sessionId || '')]);
   }
 
+  // This is the underlying state even when visibility or a physical move
+  // suspends its work loop. A parallel result must not replace that state.
+  function priorityFor(session = {}, options = {}) {
+    if (session.closed || session.status === 'closed') return 'closed';
+    if (session.disconnected || session.status === 'stale' || options.stale) return 'stale';
+    if (options.departing) return 'departing';
+    if (session.activity === 'error') return 'error';
+    if (session.attention === true || session.activity === 'waiting-user') return 'waiting-user';
+    return '';
+  }
+  function allowsCue(priority, kind) {
+    return !priority || priority === 'waiting-user' && kind === 'attention'
+      || priority === 'error' && (kind === 'startle' || kind === 'sulk');
+  }
+
+  function poseFor(session = {}, options = {}) {
+    if (session.disconnected || session.status === 'stale' || options.stale) return 'resting';
+    if (options.walking || options.reaction) return 'idle';
+    const priority = priorityFor(session, options);
+    if (priority === 'error') return 'attention';
+    if (priority === 'waiting-user') return 'idle';
+    if (priority === 'departing') return 'resting';
+    if (options.standby) return options.standbyPhase === 'play' ? 'idle' : 'resting';
+    if (!priority && session.activity === 'waiting-tool') return 'idle';
+    if (priority === 'closed' || session.status === 'idle' || session.activity === 'idle') {
+      return Number.isFinite(session.turnCompletedAt) && session.turnCompletedAt > 0 ? 'completed' : 'resting';
+    }
+    if (['reading', 'searching', 'planning'].includes(session.activity)) return 'thinking';
+    if (['coding', 'designing', 'testing', 'building', 'running'].includes(session.activity)) return 'working';
+    return 'idle';
+  }
+
+  // The room supplies distance in world pixels. The atlas and the painted
+  // feet share a 600ms cycle, spanning 192 pixels on a full-size body.
+  // Bound the cadence for the smallest helpers so both footfalls stay legible.
+  const strideScale = scale => Number.isFinite(scale) && scale > 0 ? Math.max(.6, Math.min(1.4, scale)) : 1;
+
+  // Travel overlays only the shift of weight. The toes, leaf, wick and tail
+  // already have a local gait. Both layers follow the same distance phase.
+  const STRIDES = Object.freeze({
+    folio:  { lean: 5.4, lift: 3.3, squash: .032, sway: 1.2 },
+    ink:    { lean: 4.6, lift: 2.6, squash: .054, sway: 1.5 },
+    moss:   { lean: 3.6, lift: 1.5, squash: .018, sway: 1.8 },
+    thread: { lean: 6.2, lift: 4.0, squash: .037, sway: 1.3 },
+    glow:   { lean: 4.2, lift: 2.6, squash: .009, sway: 1.0 }
+  });
+  const unit = value => Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0;
+  function strideFor(creature, sample, previous) {
+    const old = previous?.owner === sample.owner ? previous : null;
+    const distance = sample.distanceWorld, speed = sample.speedWorld;
+    if (old && distance < old.distance) return old;
+    const step = old ? distance - old.distance : 0;
+    const scale = strideScale(sample.bodyScale);
+    const phase = (previous?.phase || 0) + step * 600 / (192 * scale);
+    // v² - u² = 2as. Distance, rather than a frame count, distinguishes
+    // pushing off from braking, including at low refresh rates.
+    const acceleration = step ? (speed - old.speed) * (speed + old.speed) / (2 * step) : old?.acceleration || 0;
+    const x = unit(sample.directionX), y = unit(sample.directionY);
+    const facing = x > .2 ? 'right' : x < -.2 ? 'left' : 'front';
+    const result = { owner: sample.owner, distance, speed, phase, acceleration, facing, transform: 'none' };
+    if (!speed || !(x || y)) return result;
+    const profile = STRIDES[creature] || STRIDES.folio;
+    const t = phase * Math.PI / 300;
+    // A real corner goes through zero speed. Ease the lean back to the
+    // foot line there, then load the next leg in the new direction.
+    const pace = Math.min(1, speed / 235);
+    const weight = pace * pace * (3 - 2 * pace);
+    const transfer = unit(acceleration / 1200) * 4 * pace * (1 - pace);
+    const amplitude = weight * (1 + Math.max(0, 1 - scale) * .65);
+    const swing = Math.sin(t), floating = creature === 'glow';
+    const rise = floating ? .5 - .5 * Math.cos(t) : swing * swing;
+    const lift = profile.lift * rise * amplitude;
+    const sway = profile.sway * swing * amplitude;
+    const lean = profile.lean * x * (weight + transfer * .7) + sway * .65;
+    const squash = (profile.squash * (1 - 1.5 * rise) + y * .024) * weight + profile.squash * Math.abs(transfer);
+    result.transform = 'translate(' + sway.toFixed(2) + 'px,' + (-lift).toFixed(2)
+      + 'px) rotate(' + lean.toFixed(2) + 'deg) scale(' + (1 + squash * .75).toFixed(3) + ',' + (1 - squash).toFixed(3) + ')';
+    return result;
+  }
+
   // Shared by the room, not by a timer. Only elapsed visible work survives a
   // renderer's destruction; timestamps and playback ownership are lease-local.
   // A new lease for the same full identity invalidates the old one immediately.
@@ -82,13 +162,12 @@
     const identity = identityFor(session);
     const inactive = reason => ({ active: false, animate: false, kind: 'none', program: '', programIndex: 0, programMs: 0, variant: 0, key: identity + '/' + reason, reason, phaseOffset: 0 });
     // Lifecycle, safety, and explicit user feedback each keep one owner.
-    if (session.closed || session.status === 'closed') return inactive('closed');
-    if (session.disconnected || session.status === 'stale' || options.stale) return inactive('stale');
-    if (options.departing) return inactive('departing');
+    const priority = priorityFor(session, options);
+    if (priority === 'closed' || priority === 'stale' || priority === 'departing') return inactive(priority);
     if (options.walking) return inactive('walking');
     if (options.reaction) return inactive('reaction');
     if (options.hidden) return inactive('hidden');
-    const activity = session.activity === 'error' ? 'error' : session.attention === true || session.activity === 'waiting-user' ? 'waiting-user' : text(session.activity);
+    const activity = priority || text(session.activity);
     const kind = KINDS[activity];
     if (!kind) return inactive('unclassified');
     const seed = hash(identity + '/' + activity);
@@ -104,5 +183,5 @@
       // Math.random(), or restarting a performance at each metadata snapshot.
       phaseOffset: -(seed % 9600) };
   }
-  return Object.freeze({ plan, KINDS, PROGRAMS, identityFor, createClockRegistry });
+  return Object.freeze({ plan, KINDS, PROGRAMS, identityFor, createClockRegistry, priorityFor, allowsCue, poseFor, strideFor });
 });

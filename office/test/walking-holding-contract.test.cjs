@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const Scene = require('../lib/scene-model.js');
 const source = fs.readFileSync(path.join(__dirname, '../renderer/app.js'), 'utf8');
 function production(name) {
   const start = source.indexOf('  function ' + name + '(');
@@ -11,10 +12,10 @@ function production(name) {
 }
 function harness() {
   const actors = new Map(), snapshot = { sessions: [] };
-  const context = { actors, snapshot, deferredPhysicalScale: null, attendance: { present: [] }, settings: {}, actorFootprints: new Map(), CLOCK_RESERVED: [], seats: new Map(), uniformScale: .4, currentPage: {},
+  const context = { actors, snapshot, deferredPhysicalScale: null, attendance: { present: [] }, settings: {}, actorFootprints: new Map(), wallReserved: Scene.CLOCK_RESERVED, seats: new Map(), uniformScale: .4, currentPage: {},
     pinnedDockIds: () => new Set(), closingDockPairs: () => new Map(), openingDockPairs: () => new Map(),
     currentPosition: a => a.position, canYieldAtStation: () => false, endpointParent: () => null,
-    Scene: require('../lib/scene-model.js'), Clones: { isActive: s => s.status === 'active' && s.activity !== 'idle' } };
+    Scene, Clones: { isActive: s => s.status === 'active' && s.activity !== 'idle' } };
   // This legacy fixture has no finite slot-transfer owner.
   Object.assign(context,{transferOwner:null,transferAvailable:()=>false,transferEligible:()=>new Set(),revokeTransfer:()=>{},queueTransferContinuation:()=>{}});
   vm.createContext(context); vm.runInContext(production('hasBodyActivity') + production('sceneOptions'), context);

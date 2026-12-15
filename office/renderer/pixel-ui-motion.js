@@ -21,7 +21,7 @@
   let press = null, pending = 0, cueFrame = 0;
 
   function enabled() {
-    return root.dataset.avatarStyle === 'pixel' && !document.hidden && !reduce.matches &&
+    return root.dataset.avatarStyle === 'pixel' && office.getAttribute('data-workspace') !== 'jarvis' && !document.hidden && !reduce.matches &&
       !quietFlags.some(flag => office.getAttribute(flag) === 'true');
   }
 

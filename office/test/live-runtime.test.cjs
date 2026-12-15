@@ -41,18 +41,18 @@ async function startMain(t, { now, dataDir: requestedDataDir } = {}) {
   const ipcMain = new EventEmitter();
   ipcMain.handle = (channel, handler) => handlers.set(channel, handler);
   const observer = name => options => {
-    observations[name] = { options, starts: 0, stops: 0, connects: [], disconnects: [], connections: [{ provider: 'codex', installed: false, watching: false, detail: 'read-only' }] };
+    observations[name] = { options, starts: 0, stops: 0, connects: [], disconnects: [], detection: [], connections: [{ provider: 'codex', installed: false, watching: false, detail: 'read-only' }] };
     const state = observations[name];
     return {
       start: () => state.starts++, stop: () => state.stops++,
       status: () => ({ running: true }),
-      getConnections: () => state.connections,
+      getConnections: options => { state.detection.push(options?.cached === true); return state.connections; },
       connect: async provider => { state.connects.push(provider); if(state.connectImpl)return state.connectImpl(provider); const row=state.connections.find(row=>row.provider===provider);if(row)row.installed=true;return { status: 'ok', provider, installed: true }; },
       disconnect: async provider => { state.disconnects.push(provider); return { status: 'ok', provider }; },
     };
   };
   const sandbox = {
-    __dirname: path.dirname(mainFile), console,
+    __dirname: path.dirname(mainFile), console, queueMicrotask,
     process: { env: { MINI_OFFICE_DATA_DIR: dataDir }, platform: process.platform, arch: process.arch, execPath: process.execPath, on() {} },
     setInterval(callback, delay) { const id = ++timerId; timers.set(id, { callback, delay }); return id; },
     clearInterval: id => timers.delete(id),
@@ -141,6 +141,45 @@ test('hook and read-only monitor events feed the real store while attention rema
   assert.deepEqual(runtime.observations.bridge.connects, []);
 });
 
+test('one observation batch sends one final view while history, quota and attention retain their evidence', async t => {
+  const runtime = await startMain(t);
+  runtime.ipcMain.emit('office:preload-ready', { sender: runtime.window.webContents });
+  runtime.sends.length = 0;
+  const inspections = runtime.observations.bridge.detection;
+  inspections.length = 0;
+  const emit = raw => runtime.observations.bridge.options.onEvent(normalizeEvent('codex', raw, { receivedAt: Date.now(), source: 'hook' }));
+  const base = { session_id: 'same-batch', turn_id: 'turn-1' };
+  assert.ok(emit({ ...base, hook_event_name: 'UserPromptSubmit' }));
+  assert.ok(emit({ ...base, hook_event_name: 'PreToolUse', tool_name: 'Read', tool_use_id: 'parallel' }));
+  assert.ok(emit({ ...base, hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_use_id: 'waiting' }));
+  assert.ok(emit({ ...base, hook_event_name: 'PostToolUse', tool_name: 'Read', tool_use_id: 'parallel' }));
+  runtime.observations.monitor.options.onQuota({ capturedAt: Date.now(), hint: 'main',
+    rateLimits: { primary: { used_percent: 23, window_minutes: 300 } } });
+  await Promise.resolve();
+  assert.equal(runtime.sends.length, 1);
+  const view = runtime.sends[0].snapshot;
+  assert.equal(view.codexQuota.available, true);
+  assert.equal(view.sessions[0].activity, 'waiting-user');
+  assert.equal(view.sessions[0].attention, true);
+  assert.equal(view.sessions[0].events.length, 4);
+  assert.equal(runtime.invoke('usage-history', {}).totals.events, 4);
+  assert.equal(view.activityStats.total, 1);
+  assert.deepEqual(inspections, [true], 'automatic snapshots may reuse configuration detection');
+  runtime.invoke('snapshot');
+  assert.deepEqual(inspections, [true, false], 'an explicit refresh probes current files');
+  const timer = delay => [...runtime.timers.values()].find(entry => entry.delay === delay).callback();
+  timer(5000); timer(2000);
+  await Promise.resolve();
+  assert.equal(runtime.sends.length, 2, 'a quiet prune does not duplicate the two-second refresh');
+  assert.ok(emit({ session_id: 'next-batch', turn_id: 'turn-2', hook_event_name: 'UserPromptSubmit' }));
+  runtime.window.isVisible = () => false;
+  runtime.window.emit('hide');
+  assert.equal(runtime.sends.at(-1).snapshot.windowVisibility.hidden, true, 'native visibility changes are immediate');
+  assert.equal(runtime.sends.at(-1).snapshot.sessions.length, 2);
+  await Promise.resolve();
+  assert.equal(runtime.sends.length, 3, 'the immediate refresh consumed the pending view');
+});
+
 test('daily activity follows accepted identities rather than repeated turns or rejected observations', async t => {
   const runtime = await startMain(t);
   const emit = raw => runtime.observations.bridge.options.onEvent(normalizeEvent('codex', raw, {receivedAt:Date.now(),source:'hook'}));
@@ -193,7 +232,7 @@ test('the sandbox bridge offers live observation, settings and local actions wit
     window: { addEventListener: (name, listener) => domListeners.set(name, listener) },
   }, { filename: preloadFile });
   assert.ok(Object.isFrozen(exposed));
-  assert.deepEqual(Object.keys(exposed).sort(), ['connectProvider', 'disconnectProvider', 'sendTestEvent', 'getSettings', 'getSnapshot', 'listDisplays', 'moveToDisplay', 'onSnapshot', 'openSource', 'setSettings', 'getUsageHistory', 'getUsageEvents', 'getUsageStatus', 'getTokenUsage', 'refreshTokenUsage', 'answerAgentQuestion', 'returnQuestionToNative', 'exportUsageHistory', 'openUsageFolder', 'getUsageRecap', 'exportUsageRecap', 'getProgression', 'getProviderSetup', 'initializeProviders'].sort());
+  assert.deepEqual(Object.keys(exposed).sort(), ['connectProvider', 'disconnectProvider', 'sendTestEvent', 'getSettings', 'getSnapshot', 'listDisplays', 'moveToDisplay', 'onSnapshot', 'openSource', 'setSettings', 'getUsageHistory', 'getUsageEvents', 'getUsageStatus', 'getTokenUsage', 'refreshTokenUsage', 'refreshQuota', 'answerAgentQuestion', 'returnQuestionToNative', 'exportUsageHistory', 'openUsageFolder', 'getUsageRecap', 'exportUsageRecap', 'getProgression', 'getProviderSetup', 'initializeProviders'].sort());
   await exposed.getSnapshot();
   assert.deepEqual(calls, [['office:snapshot']]);
   const snapshots = [], unsubscribe = exposed.onSnapshot(value => snapshots.push(value));
@@ -210,6 +249,8 @@ test('the sandbox bridge offers live observation, settings and local actions wit
   assert.deepEqual(calls.at(-1), ['office:usage-events',{id:'codex:real-session'}]);
   await exposed.getTokenUsage({provider:'codex'});
   assert.deepEqual(calls.at(-1), ['office:token-usage',{provider:'codex'}]);
+  await exposed.refreshQuota('antigravity');
+  assert.deepEqual(calls.at(-1), ['office:refresh-quota','antigravity']);
   await exposed.refreshTokenUsage();
   assert.deepEqual(calls.at(-1), ['office:token-refresh']);
   await exposed.answerAgentQuestion({id:'pending',answers:{'0':['A']}});

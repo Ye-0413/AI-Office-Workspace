@@ -16,6 +16,7 @@ const {createAdditionalSessionMonitor}=require('./lib/additional-session-monitor
 const {createSetupManager}=require('./lib/setup-manager.cjs');
 const {createCodexMonitor}=require('./lib/codex-monitor.cjs');
 const {createCodexQuota}=require('./lib/codex-quota.cjs');
+const {createProviderQuotas}=require('./lib/provider-quotas.cjs');
 const {mergeObservationHealth}=require('./lib/observation-health.cjs');
 const {createObserverBridge}=require('./lib/observer-bridge.cjs');
 const {getProvider}=require('./lib/provider-catalog.cjs');
@@ -34,22 +35,36 @@ fs.mkdirSync(dataDir,{recursive:true,mode:0o700});
 app.setPath('userData',dataDir);
 if(!app.requestSingleInstanceLock()){app.quit();}
 else {
-let win=null,windowVisibility=null,recovery=null,settings,liveStore,activityStats,usageLog,usageApi,usageRecap,unlockLedger,tokenStore,tokenMonitor,additionalMonitor,manualQuestions,setupManager,monitor,codexQuota,bridge,pruneTimer=null,refreshTimer=null,ready=false,providerMutation=false,quotaBroadcastScheduled=false;
+let win=null,windowVisibility=null,recovery=null,settings,liveStore,activityStats,usageLog,usageApi,usageRecap,unlockLedger,tokenStore,tokenMonitor,additionalMonitor,manualQuestions,setupManager,monitor,codexQuota,bridge,pruneTimer=null,refreshTimer=null,ready=false,providerMutation=false;
+const providerQuotas=createProviderQuotas({homeDir:process.env.MINI_OFFICE_DATA_DIR?dataDir:undefined});
+let broadcastScheduled=false,pendingSessions;
 const rendererErrors=[];
 const diagnostics=createDiagnosticLog({dir:path.join(dataDir,'usage-history')});
 process.on('uncaughtException',error=>{console.error('[AI Work Space]',error);diagnostics.write('main-exception',{error});});
 process.on('unhandledRejection',error=>{console.error('[AI Work Space]',error);diagnostics.write('main-rejection',{error});});
-function current(){
-  const liveSessions=liveStore.snapshot();
-  const monitorStatus=monitor.status(),extraStatus=additionalMonitor.status(),connections=bridge.getConnections().map(c=>mergeObservationHealth(c,c.provider==='codex'?monitorStatus:extraStatus,liveSessions));
+function current(liveSessions=liveStore.snapshot(),cached=false){
+  const monitorStatus=monitor.status(),extraStatus=additionalMonitor.status(),connections=bridge.getConnections({cached}).map(c=>mergeObservationHealth(c,c.provider==='codex'?monitorStatus:extraStatus,liveSessions));
   const tokenStatus=combinedTokenStatus(),tokenUsage={...tokenStore.summary(),importing:tokenStatus.importing,lastScanAt:tokenStatus.lastScanAt,providers:tokenStatus.providers,...(tokenStatus.error?{error:tokenStatus.error}:{})};
-  return{mode:'live',now:Date.now(),avatarStyle:settings.get().avatarStyle,windowVisibility:windowVisibility?.snapshot()||{available:false,hidden:null},sessions:liveSessions,activityStats:activityStats.snapshot(),usageLog:usageLog.status(),tokenUsage,codexQuota:codexQuota.snapshot(),questions:manualQuestions.snapshot(),questionStatus:manualQuestions.status(),setup:setupManager.snapshot(),connections,monitor:{running:monitorStatus.running,error:monitorStatus.error||null},version:app.getVersion(),packaged:app.isPackaged};
+  return{mode:'live',now:Date.now(),avatarStyle:settings.get().avatarStyle,windowVisibility:windowVisibility?.snapshot()||{available:false,hidden:null},sessions:liveSessions,activityStats:activityStats.snapshot(),usageLog:usageLog.status(),tokenUsage,codexQuota:codexQuota.snapshot(),providerQuotas:providerQuotas.snapshot(),questions:manualQuestions.snapshot(),questionStatus:manualQuestions.status(),setup:setupManager.snapshot(),connections,monitor:{running:monitorStatus.running,error:monitorStatus.error||null},version:app.getVersion(),packaged:app.isPackaged};
 }
 function combinedTokenStatus(){const basic=tokenMonitor.status(),extra=additionalMonitor.status(),error=[basic.error,extra.error].filter(Boolean).join('; ');return{...basic,providers:[...new Set([...basic.providers,...extra.providers])],sources:extra.sources,bytesRead:basic.bytesRead+extra.bytesRead,lastScanAt:Math.max(basic.lastScanAt||0,extra.lastScanAt||0)||null,importing:basic.completedScans===0||extra.completedScans===0||basic.pendingFiles>0||extra.pendingFiles>0,...(error?{error}:{})};}
-function broadcast(){if(win&&!win.isDestroyed()&&ready)win.webContents.send('office:snapshot',current());}
-function scheduleQuotaBroadcast(){if(quotaBroadcastScheduled)return;quotaBroadcastScheduled=true;queueMicrotask(()=>{quotaBroadcastScheduled=false;broadcast();});}
+function broadcast(){
+  const sessions=pendingSessions;
+  pendingSessions=undefined;
+  broadcastScheduled=false;
+  if(win&&!win.isDestroyed()&&ready)win.webContents.send('office:snapshot',current(sessions,true));
+}
+// Preserve every accepted event in the ledgers. The renderer only needs the
+// final post-retention view from a synchronous batch of observations.
+function scheduleBroadcast(sessions){
+  if(!ready)return;
+  if(sessions)pendingSessions=sessions;
+  if(broadcastScheduled)return;
+  broadcastScheduled=true;
+  queueMicrotask(()=>{if(broadcastScheduled)broadcast();});
+}
 function observe(event){return liveStore.ingest(event);}
-function applySettings(){if(win&&!win.isDestroyed()){win.setAlwaysOnTop(settings.get().alwaysOnTop);win.setTitle('AI Work Space');refreshMenu();}}
+function applySettings(){if(win&&!win.isDestroyed()){win.setAlwaysOnTop(settings.get().alwaysOnTop);win.setTitle(settings.get().workspaceView==='jarvis'?'Jarvis':'AI Work Space');refreshMenu();}}
 function updateSettings(patch){
   const previousStyle=settings.get().avatarStyle;
   const next=settings.set(patch);
@@ -58,7 +73,8 @@ function updateSettings(patch){
   return next;
 }
 function refreshMenu(){
-  const {language,avatarStyle}=settings.get();
+  const {language,avatarStyle,workspaceView}=settings.get();
+  const jarvis=workspaceView==='jarvis';
   const label=(zh,english)=>language==='en'?english:zh;
   function styleOption(style,zh,english){
     return {
@@ -73,11 +89,11 @@ function refreshMenu(){
     };
   }
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    {label:app.name,submenu:[{role:'about'},{type:'separator'},{label:label('显示办公室','Show studio'),click:()=>win.show()},{type:'separator'},{role:'quit'}]},
+    {label:app.name,submenu:[{role:'about'},{type:'separator'},{label:jarvis?label('显示 Jarvis','Show Jarvis'):label('显示办公室','Show studio'),click:()=>win.show()},{type:'separator'},{role:'quit'}]},
     {label:label('编辑','Edit'),submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},
     {label:label('显示','View'),submenu:[
-      {role:'togglefullscreen'},{role:'minimize'},{role:'zoom'},{type:'separator'},
-      {id:'avatar-style',label:label('头像风格','Avatar Style'),submenu:[styleOption('pixel','像素风','Pixel'),styleOption('painted','手绘风','Painted')]}
+      {role:'togglefullscreen'},{role:'minimize'},{role:'zoom'},...(jarvis?[]:[{type:'separator'},
+      {id:'avatar-style',label:label('头像风格','Avatar Style'),submenu:[styleOption('pixel','像素风','Pixel'),styleOption('painted','手绘风','Painted')]}])
     ]}
   ]));
 }
@@ -107,13 +123,13 @@ app.whenReady().then(async()=>{
   liveStore=createSessionStore({staleMs:180000});
   additionalMonitor=createAdditionalSessionMonitor({store:tokenStore,onEvent:observe});
   liveStore.onAccepted(event=>{activityStats.record(event);usageLog.record(event,liveStore.snapshot());});
-  codexQuota=createCodexQuota({onChange:scheduleQuotaBroadcast});
+  codexQuota=createCodexQuota({onChange:scheduleBroadcast});
   monitor=createCodexMonitor({onEvent:observe,onQuota:input=>codexQuota.observe(input)});
   const dropReader=createDropReader({eventsDir:path.join(app.getPath('userData'),'events')});dropReader.poll();
   bridge=createObserverBridge({dataDir:app.getPath('userData'),appRoot:__dirname,electronPath:process.execPath,withNativeLock,onEvent:observe,dropReader,ledger:createConnectionLedger({file:path.join(app.getPath('userData'),'connection-evidence.json')})});
   setupManager=createSetupManager({getConnections:()=>bridge.getConnections(),connect:provider=>bridge.connect(provider),onChange:broadcast});
-  liveStore.onChange(()=>broadcast());
-  win=new BrowserWindow({width:1280,height:720,minWidth:800,minHeight:450,title:'AI Work Space',backgroundColor:'#251d17',titleBarStyle:'hiddenInset',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+  liveStore.onChange(scheduleBroadcast);
+  win=new BrowserWindow({width:1280,height:720,minWidth:800,minHeight:450,title:'Jarvis',backgroundColor:'#060a1f',titleBarStyle:'hiddenInset',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
   windowVisibility=createWindowVisibility({window:win,watch:true,getAppHidden:()=>process.platform==='darwin'?app.isHidden():false,onChange:()=>broadcast()});
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   win.webContents.on('will-navigate',event=>event.preventDefault());
@@ -123,7 +139,7 @@ app.whenReady().then(async()=>{
     onExhausted:()=>dialog.showErrorBox(settings.get().language==='en'?'The studio stopped responding':'工作室界面无法恢复',settings.get().language==='en'?'The window crashed repeatedly. Reopen AI Work Space; details are in the usage history folder (diagnostics.log).':'窗口多次崩溃，请重新打开 AI Work Space；记录保存在使用记录文件夹的 diagnostics.log。')});
   ipcMain.on('office:preload-ready',event=>{if(event.sender!==win.webContents)return;ready=true;recovery.ready();broadcast();setTimeout(writeSmokeReport,1500);});
   ipcMain.on('office:renderer-error',(event,message)=>{if(event.sender===win.webContents){rendererErrors.push(String(message).slice(0,300));diagnostics.write('renderer-error');writeSmokeReport();}});
-  bind('snapshot',current);bind('settings',()=>settings.get());
+  bind('snapshot',()=>current());bind('settings',()=>settings.get());
   bind('usage-history',filters=>usageApi.history(filters));
   bind('usage-events',filters=>usageApi.events(filters));
   bind('usage-status',()=>usageApi.status());
@@ -131,6 +147,11 @@ app.whenReady().then(async()=>{
   bind('usage-open-folder',()=>usageApi.openFolder());
   bind('usage-recap',input=>usageRecap.daily(input));
   bind('usage-recap-export',input=>usageRecap.exportPng(input));
+  bind('refresh-quota',async provider=>{
+    const result=await providerQuotas.refresh(provider);
+    if(result.ok)scheduleBroadcast();
+    return result;
+  });
   bind('progression',()=>unlockLedger.refresh());
   bind('token-usage',filters=>({...tokenStore.query(filters),status:combinedTokenStatus()}));
   bind('token-refresh',async()=>{await Promise.all([tokenMonitor.refresh(),additionalMonitor.refresh()]);return combinedTokenStatus();});
@@ -154,7 +175,9 @@ app.whenReady().then(async()=>{
   let pruneTicks=0,loggedRejections={};
   const logRejections=()=>{const total=liveStore.rejections(),delta={};for(const [reason,count] of Object.entries(total))if(count>(loggedRejections[reason]||0))delta[reason]=count-(loggedRejections[reason]||0);loggedRejections=total;if(Object.keys(delta).length)diagnostics.write('ingest-rejections',{counts:delta});
     const drops={};for(const [provider,row] of Object.entries(dropReader.poll()))for(const [reason,count] of Object.entries(row))drops[provider+':'+reason]=count;if(Object.keys(drops).length)diagnostics.write('collector-drops',{counts:drops});};
-  pruneTimer=setInterval(()=>{liveStore.prune();usageLog.reconcile(liveStore.snapshot());broadcast();if(++pruneTicks%12===0)logRejections();},5000);
+  // prune() already notifies on state changes. Keep the independent two-second
+  // heartbeat for time-based presentation and monitor health.
+  pruneTimer=setInterval(()=>{liveStore.prune();usageLog.reconcile(liveStore.snapshot());if(++pruneTicks%12===0)logRejections();},5000);
   refreshTimer=setInterval(()=>broadcast(),2000);
   win.on('closed',()=>{recovery?.dispose();windowVisibility?.dispose();win=null;});
 }).catch(error=>{console.error('[AI Work Space]',error);app.quit();});

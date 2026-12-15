@@ -1,0 +1,170 @@
+/* Shared native controls keep their keyboard handling and stored preferences.
+   Only the Jarvis view replaces the room's paper and pixel surfaces. */
+#office[data-workspace="jarvis"] {
+  & :is(.inspector, .settings-dialog, .connections-dialog, .roster-dialog) {
+    --panel-fill: rgb(136 191 247 / 6%);
+    --panel-hover: rgb(136 191 247 / 13%);
+    --panel-warning: #ffcb88;
+    color-scheme: dark;
+    color: var(--j-ink);
+    background: var(--j-panel, rgb(8 21 36 / 98%));
+    border: 1px solid var(--j-line);
+    border-radius: 16px;
+    box-shadow: 0 18px 62px #0007, inset 0 1px 0 #d4efff08;
+    backdrop-filter: none;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
+    padding: clamp(16px, 2.2vw, 24px);
+    overflow: auto;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+    scrollbar-color: #36526b transparent;
+    scrollbar-width: thin;
+    accent-color: var(--j-accent);
+
+    &::backdrop { background: rgb(2 9 18 / 54%); backdrop-filter: none; }
+    & :is(.dialog-header, .dialog-bottom, .setting-row, .display-setting, .event-details, li) {
+      border-color: var(--j-line);
+    }
+    & .dialog-header {
+      align-items: center;
+      margin: 0 0 12px;
+      padding: 0 0 14px;
+      background: transparent;
+      border-bottom: 1px solid var(--j-line);
+      box-shadow: none;
+    }
+    & .dialog-header h2 { margin: 0; color: inherit; font-size: 19px; letter-spacing: 0; font-weight: 600; }
+    & :is(.dialog-intro, .dialog-footnote, .dialog-bottom > span, .roster-result-bar,
+           .roster-empty, .roster-keyboard-hint, .setting-row span, .display-setting > span,
+           .inspector-meta, .inspector-actions > span, .event-details, .event-details time,
+           .animation-evidence, .evidence-summary, .state-explanation, .session-identity,
+           .provider-status, .provider-detail, .setup-description, .setup-result span) {
+      color: var(--j-muted);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+    & :is(.button, .dialog-close, .close-inspector, .provider-search, select) {
+      color: var(--j-ink);
+      background: var(--panel-fill);
+      border: 1px solid var(--j-line);
+      border-radius: 8px;
+      box-shadow: none;
+      font-size: 12px;
+      transform: none;
+      transition: none;
+    }
+    & :is(.dialog-close, .close-inspector) {
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      margin: 0;
+      padding: 0 0 2px;
+      font-size: 21px;
+      line-height: 1;
+      color: var(--j-muted);
+    }
+    & :is(.button-warm, .button[aria-pressed="true"]) {
+      background: var(--j-accent);
+      color: #061323;
+      font-weight: 600;
+    }
+    & .provider-search::placeholder { color: var(--j-muted); }
+    & :is(button, select):enabled:hover { border-color: var(--j-accent); filter: none; }
+    & :is(.button-paper:not([aria-pressed="true"]), .dialog-close, .close-inspector):enabled:hover {
+      background: var(--panel-hover);
+      color: var(--j-ink);
+    }
+    & :focus-visible, &:focus-visible { outline: 2px solid var(--j-accent); outline-offset: 2px; }
+  }
+
+  /* Only controls for the physical room are omitted. */
+  & :is(.settings-dialog, .connections-dialog, .roster-dialog) .dialog-eyebrow,
+  & .settings-dialog :is(.scene-time-setting, #day-reset, .appearance-setting, .agent-size-setting, .dialog-footnote),
+  & .settings-dialog .setting-row:has(#setting-wallDisplay, #setting-rain, #setting-idleVisitor),
+  & .roster-dialog label:has(#show-all-helpers),
+  & .inspector :is(#inspect-persona, #greet-agent, #inspect-location) { display: none; }
+
+  & :is(.inspector, .settings-dialog, .connections-dialog) {
+    --panel-top: clamp(54px, 10vh, 78px);
+    inset: var(--panel-top) clamp(14px, 2vw, 32px) auto auto;
+    max-height: calc(100dvh - var(--panel-top) - 16px);
+    margin: 0;
+  }
+  & .inspector {
+    width: clamp(338px, 32vw, 418px);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 17px;
+    & .close-inspector { inset: 12px 12px auto auto; }
+    & .inspector-heading { min-height: 27px; padding-right: 32px; gap: 7px; }
+    & :is(.inspector-heading, .inspector-meta, .evidence-summary) { flex-wrap: wrap; }
+    & :is(.inspect-nickname, .event-details summary) { color: var(--j-ink); font-size: 13px; }
+    & .inspect-helper { font-size: 12px; border-color: var(--j-line); }
+    & :is(.inspect-helper, #inspect-state) { color: var(--j-accent); }
+    & .inspect-helper:disabled { color: var(--j-muted); }
+    & .inspector-meta { gap: 3px 12px; }
+    & h2 { margin: 13px 0 7px; font-size: 18px; line-height: 1.4; }
+    & p { color: #b9d1e6; font-size: 13px; line-height: 1.6; }
+    & .inspector-actions { align-items: start; padding: 0; }
+    & .inspector-actions > span { max-width: none; text-align: left; }
+    & .event-details { padding-top: 15px; }
+    & .event-details ol { max-height: none; overflow: visible; }
+    & .event-details li { display: block; font-size: 12px; padding: 7px 0; }
+    & .event-details li time { margin-right: 9px; }
+    & .event-details li span { color: var(--j-ink); }
+    & .event-details li code { display: block; max-width: none; margin-top: 3px; color: var(--j-muted); font-size: 11px; }
+    & :is(h2, p, .session-identity, .event-details li code) { overflow: visible; white-space: normal; }
+  }
+
+  & :is(.provider-icon, .provider-badge) {
+    color: var(--j-accent);
+    background: var(--panel-fill);
+    border: 1px solid var(--j-line);
+    border-radius: 7px;
+    font-size: 12px;
+  }
+  & .settings-dialog {
+    & :is(.setting-row label, .display-setting label) { font-size: 14px; color: var(--j-ink); }
+    & .setting-row input[type="checkbox"] {
+      appearance: auto;
+      accent-color: var(--j-accent);
+      background: none;
+      border: none;
+      box-shadow: none;
+      width: 19px;
+      height: 19px;
+    }
+  }
+  & .connections-dialog {
+    width: min(510px, calc(100vw - 36px));
+    & :is(.setup-assistant, .provider-row) {
+      border: 1px solid var(--j-line);
+      border-radius: 10px;
+      background: var(--panel-fill);
+      box-shadow: none;
+      color: var(--j-ink);
+    }
+    & :is(.provider-name, .setup-heading strong) { font-size: 14px; }
+    & .provider-status i { border-radius: 50%; background: var(--j-muted); }
+    & .provider-status[data-connected="true"] i { background: #72dfc5; }
+    & :is(.setup-results summary, .setup-result[data-state="configuring"] strong) { color: var(--j-accent); }
+    & :is(.setup-summary[data-error="true"], .setup-result[data-state="failed"] strong) { color: #ffaaa7; }
+  }
+  & .roster-dialog {
+    & .roster-list { max-height: min(55vh, calc(100dvh - 270px)); }
+    & :is(.roster-row, .roster-empty) {
+      color: var(--j-ink);
+      background: var(--panel-fill);
+      border-color: var(--j-line);
+      border-radius: 10px;
+      box-shadow: none;
+    }
+    & .roster-row { border-left: 3px solid var(--family-color); }
+    & .roster-copy strong { font-weight: 600; font-size: 14px; }
+    & .roster-copy > span { color: var(--j-muted); font-size: 12px; }
+    & :is(#roster-reset, .roster-state) { color: var(--j-accent); border-color: currentColor; font-size: 12px; }
+    & .roster-row[data-attention="true"] .roster-state { color: var(--panel-warning); }
+    & .roster-row:is(:hover, [data-selected="true"]) { background: var(--panel-hover); }
+    & .roster-row:focus-visible { outline-offset: -2px; }
+  }
+}
