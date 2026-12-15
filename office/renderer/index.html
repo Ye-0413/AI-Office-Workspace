@@ -129,6 +129,7 @@
   <script defer src="jarvis-particles.js"></script>
   <script defer src="jarvis-stats.js"></script>
   <script defer src="jarvis-system.js"></script>
+  <script defer src="jarvis-clock.js"></script>
   <script defer src="jarvis-spark.js"></script>
   <script defer src="jarvis-view.js"></script>
   <script defer src="app.js"></script>
@@ -138,7 +139,20 @@
     <section id="jarvis" class="jarvis" aria-label="Jarvis" hidden>
       <header class="j-header">
         <div class="j-context">
-          <time id="j-clock"></time>
+          <time id="j-clock">
+            <svg viewBox="0 0 94 34" aria-hidden="true">
+              <defs>
+                <linearGradient id="j-hours" x2="0" y2="1">
+                  <stop stop-color="#f5fbff"/><stop offset="1" stop-color="#b8dbff"/>
+                </linearGradient>
+              </defs>
+              <g stroke="url(#j-hours)" stroke-width="2.65" stroke-linejoin="round">
+                <path transform="translate(2 2)"/><path transform="translate(24 2)"/>
+                <path transform="translate(54 2)"/><path transform="translate(76 2)"/>
+              </g>
+              <g stroke="none"><circle cx="47" cy="11" r="1.96" fill="#73eaff"/><circle cx="47" cy="23" r="1.96" fill="#8dafff"/></g>
+            </svg>
+          </time>
           <div class="j-meters">
             <div id="j-cpu"><span>CPU</span><i aria-hidden="true"></i><b>—</b></div>
             <div id="j-memory"><span>MEM</span><i aria-hidden="true"></i><b>—</b></div>

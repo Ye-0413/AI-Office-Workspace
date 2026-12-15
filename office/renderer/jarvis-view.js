@@ -17,6 +17,7 @@
   }
   function create({office,save,attention}) {
     const panel=$('jarvis'), stage=$('j-stage');
+    const timepiece=root.OfficeJarvisClock.create($('j-clock'));
     const spark=root.OfficeJarvisSpark.create($('j-spark'));
     const theatre=root.OfficeDreams.theatre();
     const colors=root.OfficeJarvisColors.create();
@@ -312,14 +313,12 @@
     function update({snapshot,attendance,language,settings,reducedMotion,obscured}){
       const en=language==='en', paused=quiet,wasHidden=hidden;
       lang=language;quiet=reducedMotion||settings.lowPower;hidden=obscured;
-      const day=root.OfficeDayCycle.at(Date.now());
+      timepiece.update(lang,quiet,hidden);
       const cast=root.OfficeJarvisState.projection(snapshot.sessions,attendance,lang);
       colors.assign(cast.mains);
       theatre.observe(Date.now(),cast.mains);
       const count=cast.attention;
       root.OfficeJarvisSystem.update(snapshot.systemMetrics,snapshot.now,lang);
-      changeText($('j-clock'),day.clock);
-      $('j-clock').title=en?'Hong Kong · '+day.dateEn:'香港时间 · '+day.dateZh;
       panel.hidden=false;office.dataset.palette=palette;
       if(!renderer){
         renderer=root.OfficeJarvisParticles.create(stage,invalidate);
@@ -343,6 +342,7 @@
       if(before===signature&&(paused!==quiet||wasHidden))invalidate();
     }
     function suspend(){
+      timepiece.stop();
       if(!renderer)return;
       cancelAnimationFrame(frame);observer.disconnect();renderer.destroy();renderer=null;
       panel.hidden=true;stage.replaceChildren();labels.clear();live.clear();

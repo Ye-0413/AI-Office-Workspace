@@ -153,7 +153,8 @@
 
 /* Keep the left 86px clear for the native window controls. Fixed columns
    prevent the wordmark moving when a disk rate changes units. */
-#j-clock {font:440 clamp(23px,2.35vw,35px)/1.1 -apple-system,BlinkMacSystemFont,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.018em}
+#j-clock {display:block;flex:none;font-size:clamp(34px,min(3.9vw,7vh),56px);line-height:1}
+#j-clock svg {display:block;width:auto;height:1em;aspect-ratio:94 / 34}
 .j-context,.j-right {gap:clamp(14px,1.8vw,32px)}
 .j-right {display:flex;align-items:center;justify-self:end}
 .j-meters,.j-disk {
@@ -200,7 +201,7 @@
   .j-controls button {width:31px}
   .j-controls {gap:1px}
   .j-right,.j-context {gap:9px}
-  .j-meters {padding-left:9px}
+  .j-meters {padding-left:0;border:0}
   .j-disk {padding-right:8px}
   .j-disk>div {gap:.27em}
   .j-meters>div {gap:4px}
