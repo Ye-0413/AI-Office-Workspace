@@ -159,7 +159,7 @@ function atlas() {
   const mark = $('mark').getContext('2d');
   const list = $('list');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const lengthOf = entry => entry.micro ? 14 : ['fireworks','clock'].includes(entry.id) ? 12 : 27;
+  const lengthOf = entry => entry.optics ? 16.8 : entry.micro ? 14 : ['fireworks','clock'].includes(entry.id) ? 12 : 27;
   let duration = Number($('seek').max);
   let current = all[0], matches = all, shuffle = false, deck = [];
   let playing = !motion.matches, position = motion.matches ? .51 : 0;
@@ -225,7 +225,7 @@ function atlas() {
       if(k===1)fading=null;
     }
     const secondsInScene=lengthOf(entry);
-    const fade=entry.micro?2.8:secondsInScene===12?1.512:3.75;
+    const fade=entry.optics?3.3:entry.micro?2.8:secondsInScene===12?1.512:3.75;
     const strength=mix*window.OfficeDreams.strengthAt(t*secondsInScene,secondsInScene,fade);
     body.elapsed=time;
     body.time=.71+time*.48;

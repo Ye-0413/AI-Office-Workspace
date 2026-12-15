@@ -16,7 +16,7 @@ for(const file of fs.readdirSync(dir)){
 
 test('every story is individually named, drawable and animated, including all 1000 variations',()=>{
   const entries=dreams.list();
-  assert.ok(entries.length>=1060);
+  assert.ok(entries.length>=1062);
   assert.equal(entries.filter(e=>e.micro).length,16);
   assert.equal(new Set(entries.map(e=>e.title)).size,entries.length);
   assert.equal(new Set(entries.map(e=>e.description)).size,entries.length);
@@ -107,6 +107,7 @@ test('over twelve idle hours the orb breathes for about 80% of the time with occ
   const theatre=dreams.theatre(sequence(42));
   const start=Date.UTC(2026,11,16,1,2),n=12*3600*5;
   let breathing=0,micro=0,deep=0,cues=0,previous,end=0;
+  const lenses=new Set();
   for(let i=0;i<n;i++){
     const f=theatre.frame(i/5,start+i*200,true);
     if(previous&&previous.entry.id!==f?.entry.id){
@@ -122,6 +123,7 @@ test('over twelve idle hours the orb breathes for about 80% of the time with occ
     previous=f;
     if(!f)breathing++;
     else if(f.entry.micro){micro++;assert.ok(f.duration>=12&&f.duration<=15);}
+    else if(f.entry.optics){micro++;lenses.add(f.entry.id);assert.equal(f.duration,16.8);}
     else if(['clock','fireworks'].includes(f.entry.id))cues++;
     else {deep++;assert.ok(f.duration>=25&&f.duration<=29);}
   }
@@ -129,6 +131,29 @@ test('over twelve idle hours the orb breathes for about 80% of the time with occ
   assert.ok(Math.abs(micro/n-.15)<.015);
   assert.ok(Math.abs(deep/n-.05)<.01);
   assert.equal(cues,12*5*(16+4*12));
+  assert.deepEqual([...lenses].sort(),['optics-0-0','optics-1-0']);
+});
+
+test('retrospectives take a short slot only with enough observed days and never displace a real task',()=>{
+  const start=Date.UTC(2026,11,16,1,2);
+  for(const days of [0,6,7,730]){
+    const theatre=dreams.theatre(sequence(71));
+    const reviews=[];
+    let previous;
+    for(let s=0;s<7500;s+=.5){
+      const f=theatre.frame(s,start+s*1000,true,days);
+      if(f?.entry.review&&!previous?.entry.review){
+        assert.equal(f.duration,16.8);
+        if(reviews.length)assert.ok(s-reviews.at(-1)>=2700);
+        reviews.push(s);
+        assert.equal(theatre.frame(s+.1,start+s*1000+100,false,days),null);
+        assert.equal(theatre.frame(s+.2,start+s*1000+200,true,days),null);
+      }
+      previous=f;
+    }
+    if(days<7)assert.equal(reviews.length,0);
+    else assert.ok(reviews.length>=2);
+  }
 });
 test('actual activity duration biases the first regular deep dream and clears at midnight in Hong Kong',()=>{
   const start=Date.UTC(2026,11,16,1,2);

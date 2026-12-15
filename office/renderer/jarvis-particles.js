@@ -8,6 +8,8 @@
   attribute vec4 samplePoint, dreamPoint, dreamInk;
   uniform vec2 viewport;
   uniform float rest, grid, dye;
+  uniform vec4 growth, rhythm, rethink;
+  uniform vec3 gaze;
   uniform vec3 base, light, edge, oldBase, oldLight, oldEdge;
   uniform vec4 variation; // profile blend, amount, emerging, gesture
   uniform vec4 motifA, motifB;
@@ -242,6 +244,55 @@
     vec3 tangent=cross(b-a,vec3(.12*sin(strand),.23*cos(strand),.39));
     return mix(a,b,amount)+bow*tangent;
   }
+  // A pair of existing parallels gradually interleaves. Their half-step
+  // spacing is retained even when both paths coincide. The row numbers
+  // are scaled from the 17 parallels in the 800 x 450 view.
+  vec3 restingSurface(float i,float j,float rows,float noise,
+      out vec3 colour,out float brightness,out float size){
+    float time=rhythm.x;
+    float middle=floor(rows*.5);
+    float companion=middle-max(2.,floor(rows*.18+.5));
+    float primary=1.-step(1.,abs(j-middle-.5));
+    float second=1.-step(1.,abs(j-companion-.5));
+    float trail=primary*growth.x+second*growth.y;
+    float row=mix(j,mix(companion,middle,primary)+.5,trail);
+    float lat=asin((row-.5*(rows-1.))/(rows*.522));
+    float az=TAU*(i+.5*mod(j,2.)+.095*noise*(1.-trail))/grid
+      +time*.112+.23*sin(2.*lat+.145*time);
+    float bend=growth.w*sin(2.*az-.17*time+1.32)+.032*cos(3.*az-2.*lat-.13*time);
+    vec3 surfacePoint=sphere(az,lat+cos(lat)*bend);
+    float pitch=.29+.11*sin(.12*time+.25)+rhythm.y;
+    surfacePoint.yz=rot(pitch)*surfacePoint.yz;
+    float distanceToLead=abs(j-floor(rethink.w*rows));
+    float start=step(.5,distanceToLead)*(2.72+.12*distanceToLead);
+    float turn=smoothstep(start,start+1.14,rethink.z);
+    float settle=.041*sin((rethink.z-start-1.14)*5.)*
+      smoothstep(1.14,1.38,rethink.z-start)*(1.-smoothstep(1.38,2.03,rethink.z-start));
+    float roll=growth.z+.07*sin(.14*time)+rethink.x+rethink.y*(turn+settle);
+    surfacePoint.xy=rot(roll)*surfacePoint.xy;
+    float front=smoothstep(-.56,.7,surfacePoint.z);
+    float edgeLight=pow(1.-abs(surfacePoint.z),4.);
+    float focus=(1.-smoothstep(.01,.27,distance(surfacePoint.xy,gaze.xy)))*gaze.z*front;
+    surfacePoint.xy+=(surfacePoint.xy-gaze.xy)*(.076*focus);
+    float lit=pow(.5+.5*cos(2.*az+2.7*lat-.32*time),4.);
+    float glint=pow(.5+.5*cos(az-1.3-.79*sin((time-second*rhythm.z)*.45)),10.);
+    float changing=smoothstep(.0,.9,rethink.z)*(1.-smoothstep(3.,5.4,rethink.z));
+    float arc=changing*exp(-distanceToLead*distanceToLead*.98);
+    float shine=changing*exp(-.056*distanceToLead*distanceToLead)
+      *pow(max(0.,surfacePoint.x),9.);
+    float gap=(j-middle+.8)*17./rows;
+    float shadow=rhythm.w*exp(-gap*gap*.05)*(1.-trail);
+    float radius=.889+.026*cos(time*TAU/8.4);
+    radius*=1.+.024*sin(3.*az+lat*3.-.19*time)+.02*trail-.028*shadow+.016*arc;
+    brightness=(.25+.63*front+.14*lit+.24*edgeLight)*(.87+.23*noise)*(1.-.49*shadow)
+      +trail*(.12+.49*front+.55*glint)+.27*focus+.39*arc+.73*shine;
+    size=.91+.13*lit+.1*edgeLight+trail*(.21+.19*glint)+.12*focus+.23*arc+.21*shine;
+    colour=mix(vec3(.25,.59,1.),vec3(.77,.93,1.),.19+.53*lit+.23*noise);
+    colour=mix(colour,vec3(.22,.94,.96),second*growth.y);
+    colour=mix(colour,vec3(.93,.98,1.),min(1.,primary*growth.x+arc+.75*shine));
+    // The shader projects with positive Y up, the gesture uses screen Y.
+    return surfacePoint*vec3(radius,-radius,radius);
+  }
   void main() {
     float u=samplePoint.x, v=samplePoint.y, noise=samplePoint.z, salt=samplePoint.w;
     float t=phase.x, id=phase.y;
@@ -268,25 +319,33 @@
     // at wake-up. The same points can then travel into the working form.
     float selected=1.;
     float current=0.;
+    vec3 restColour=vec3(0.);
+    float restLight=0.,restSize=1.;
+    bool personal=rest>0.&&growth.w>0.;
     if(rest>0.){
       float slow=phase.z*.748;
-      float rows=floor(grid/4.);
+      float rows=ceil(grid/4.);
       float col=floor(u*grid*2.);
       float row=floor(v*grid);
       float j=floor(row/4.);
       float i=floor(col/2.);
       selected=(1.-step(.5,mod(row,4.)))*(1.-step(.5,mod(col,2.)));
-      float q=(j+.5)/rows;
-      float lat=asin(1.94*q-.97);
-      float a=TAU*(i+.5*mod(j,2.)+.12*noise)/grid;
-      float az=a+phase.z*(.117+.046*cos(2.8*lat))+.48*sin(2.*lat+slow*.51);
-      float wave=sin(2.*az+3.2*lat+slow*.31);
-      float swell=.14*wave+.065*sin(3.*az-4.*lat-slow*.43);
-      float r=.889+.028*cos(slow)+.04*wave*cos(lat);
-      vec3 bulb=sphere(az,lat+swell*cos(lat))*r;
-      bulb.yz=rot(.47+.21*sin(slow*.24))*bulb.yz;
-      bulb.xy=rot(.35+.37*sin(slow*.187))*bulb.xy;
-      current=.5+.5*sin(3.*az+6.*lat+slow*.62);
+      vec3 bulb;
+      if(personal){
+        bulb=restingSurface(i,j,rows,noise,restColour,restLight,restSize);
+      }else{
+        float q=(j+.5)/rows;
+        float lat=asin(1.94*q-.97);
+        float a=TAU*(i+.5*mod(j,2.)+.12*noise)/grid;
+        float az=a+phase.z*(.117+.046*cos(2.8*lat))+.48*sin(2.*lat+slow*.51);
+        float wave=sin(2.*az+3.2*lat+slow*.31);
+        float swell=.14*wave+.065*sin(3.*az-4.*lat-slow*.43);
+        float r=.889+.028*cos(slow)+.04*wave*cos(lat);
+        bulb=sphere(az,lat+swell*cos(lat))*r;
+        bulb.yz=rot(.47+.21*sin(slow*.24))*bulb.yz;
+        bulb.xy=rot(.35+.37*sin(slow*.187))*bulb.xy;
+        current=.5+.5*sin(3.*az+6.*lat+slow*.62);
+      }
       p=mix(p,bulb,rest);
     }
     float transition=sin(3.141593*min(morph,flight));
@@ -326,6 +385,7 @@
       glint=mix(glint,.24+.68*current,rest);
       heat=mix(heat,clamp(.38+.26*current+.31*depth+.12*noise,0.,1.),rest);
       float lightness=(.28+.76*smoothstep(-.48,.62,p.z))*(.6+.31*current+.21*noise);
+      if(personal)lightness=restLight;
       power=mix(power,paint.x*lightness*selected,rest);
     }
     if(change.y>6.5){
@@ -343,6 +403,7 @@
       vec3 prior=mix(mix(oldBase,oldEdge,glint),oldLight,heat*heat);
       pigment=mix(prior,pigment,arrival);
     }
+    if(personal)pigment=mix(pigment,restColour,rest);
     // Preserve the session hue even during an alert. A few bright facets
     // pair with the immediate, high-contrast status text.
     if(behavior.x>0.&&salt<.15){
@@ -350,7 +411,7 @@
       power*=1.55;
     }
     float activeSize=mix(paint.z,clamp(frame.z*.021,2.7,4.95),detailed);
-    float scale=mix(activeSize*(.71+noise*.54+.12*crest),clamp(frame.z*.015,2.35,4.6)*(.87+.32*noise+.12*current),rest);
+    float scale=mix(activeSize*(.71+noise*.54+.12*crest),clamp(frame.z*.015,2.35,4.6)*(personal?restSize:.87+.32*noise+.12*current),rest);
     float diameter=scale*projection;
     if(behavior.z>0.){
       // One trajectory per dot. The stagger closes at both ends, so the
@@ -406,6 +467,7 @@
     gl.linkProgram(program);
     if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
     const location={};
+    for(const name of ['growth','rhythm','rethink','gaze'])location[name]=gl.getUniformLocation(program,name);
     for(const name of ['dye','oldBase','oldLight','oldEdge','workA','workB','helpers','grid','rest','motifA','motifB','variation','base','edge','light','behavior','origin','destination','phase','change','paint','viewport'])location[name]=gl.getUniformLocation(program,name);
     const buffers=new Map();
     const attr=gl.getAttribLocation(program,'samplePoint');
@@ -437,12 +499,18 @@
       }
       return buffers.get(rows);
     }
-    function draw(bodies,palette,clock,w,h,ratio){
+    function draw(bodies,palette,clock,w,h,ratio,pose){
       gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);
       gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(program);
       gl.enable(gl.BLEND);
       gl.blendFuncSeparate(gl.SRC_ALPHA,palette==='ink'?gl.ONE_MINUS_SRC_ALPHA:gl.ONE,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
       gl.uniform2f(location.viewport,w,h);
+      if(pose){
+        gl.uniform4fv(location.growth,pose.surface);
+        gl.uniform4fv(location.rhythm,pose.timing);
+        gl.uniform4fv(location.rethink,pose.turn);
+        gl.uniform3fv(location.gaze,pose.gaze);
+      }else gl.uniform4f(location.growth,0,0,0,0);
       const amplitude=bodies.some(b=>b.kind==='wait'||b.kind==='error') ? .7 : 1;
       gl.enableVertexAttribArray(attr);
       for(const body of bodies) {
@@ -594,7 +662,7 @@
         width=w;height=h;dpr=Math.min(2,scale,Math.sqrt(3700000/(w*h)));
         canvas.width=Math.ceil(w*dpr);canvas.height=Math.ceil(h*dpr);
       },
-      draw(bodies,palette,clock){if(!gl?.isContextLost())engine.draw(bodies,palette,clock,width,height,dpr);},
+      draw(bodies,palette,clock,pose){if(!gl?.isContextLost())engine.draw(bodies,palette,clock,width,height,dpr,pose);},
       destroy(){
         canvas.removeEventListener('webglcontextlost',lost);canvas.removeEventListener('webglcontextrestored',restore);
         engine.dispose();canvas.remove();

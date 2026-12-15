@@ -20,6 +20,7 @@
     const timepiece=root.OfficeJarvisClock.create($('j-clock'));
     const spark=root.OfficeJarvisSpark.create($('j-spark'));
     const theatre=root.OfficeDreams.theatre();
+    const resting=root.OfficeJarvisRest.create();
     const colors=root.OfficeJarvisColors.create();
     let blocked=false, afterglow=null, urgent=false;
     const listeners=new AbortController();
@@ -54,7 +55,7 @@
     // Continue the outgoing geometry for a fraction of a second while the
     // new work starts. The real label and any alert remain immediate.
     function dreamFrame(wall,eligible,dt){
-      const next=theatre.frame(clock,wall,eligible);
+      const next=theatre.frame(clock,wall,eligible,resting.days);
       if(next){
         afterglow={...next,remaining:1};
         return next;
@@ -88,11 +89,18 @@
       last=now;clock+=dt;
       const bodies=[];
       const rest=live.get(null),wall=Date.now();
-      const dream=dreamFrame(wall,Boolean(rest)&&!quiet&&!blocked&&rest.flight===1,dt);
+      const available=Boolean(rest)&&!quiet&&!blocked&&rest.flight===1;
+      const dream=dreamFrame(wall,available,dt);
+      const pose=resting.frame(clock,available,quiet,dream);
       if(rest&&rest.caption){
-        const title=dream?.entry.anthology&&!blocked?dream.entry:null;
+        const entry=dream?.entry;
+        const title=!blocked&&(entry?.anthology||entry?.optics||entry?.review)?entry:null;
         const amount=title?dream.strength:0;
-        const caption=amount>.5?(lang==='en'?title.en:title.title):rest.subtitle;
+        let caption=rest.subtitle;
+        if(amount>.5){
+          caption=lang==='en'?title.en:title.title;
+          if(title.review)caption+=' · '+resting.days+(lang==='en'?' active days':' 个活跃日');
+        }
         if(rest.caption.textContent!==caption){
           changeText(rest.caption,caption);
           rest.caption.parentNode.setAttribute('aria-label','Jarvis · '+caption);
@@ -106,7 +114,7 @@
       }else if(stage.dataset.dream)delete stage.dataset.dream;
       // One surface owns the journey, including an interruption by several
       // arriving sessions. Other bodies split from it on their own clocks.
-      const dreamer=dream&&(rest||live.values().next().value);
+      const dreamer=dream&&!dream.entry.review&&(rest||live.values().next().value);
       for(const body of [...live.values(),...departures]) {
         advanceWork(body,dt);
         if(body.sourceMotion)body.sourceMotion.elapsed+=dt;
@@ -164,8 +172,8 @@
         }
       }
       if(departures.length)departures=departures.filter(b=>b.flight<1);
-      renderer.draw(bodies,palette,clock);
-      timepiece.breathe(clock);
+      renderer.draw(bodies,palette,clock,pose);
+      timepiece.breathe(pose.timing[0]);
       spark(clock,palette,quiet);
     }
     function invalidate() {
@@ -301,6 +309,8 @@
       });
       const returning=cast[0].id===null;
       for(const b of old)if(!parents.has(b.id)){
+        // Retain only a direction in the window, never the session or its name.
+        if(b.id!==null)resting.remember(b.to.x-width/2,b.to.y-(height/2-28));
         // The final body itself becomes the resting surface. Other outgoing
         // bodies stream into that surface or back into their observed parent.
         if((returning||b.id===null)&&changes&&b===old[0])continue;
@@ -315,6 +325,7 @@
       const en=language==='en', paused=quiet,wasHidden=hidden;
       lang=language;quiet=reducedMotion||settings.lowPower;hidden=obscured;
       timepiece.update(lang,quiet,hidden);
+      resting.update(snapshot.jarvisHistory);
       const cast=root.OfficeJarvisState.projection(snapshot.sessions,attendance,lang);
       colors.assign(cast.mains);
       theatre.observe(Date.now(),cast.mains);

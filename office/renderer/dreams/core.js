@@ -12,7 +12,7 @@
       const id=group.chapters.length===1&&chapter.dreams.length===1 ? group.key : [group.key,i,v].join('-');
       if(byId.has(id))throw Error('Duplicate particle scene '+id);
       const entry={id,key:group.key,group:group.name,chapter:chapter.name,title,description,
-        en:chapter.en,anthology:!!group.anthology,micro:!!group.micro,v,draw:chapter.draw};
+        en:chapter.en,anthology:!!group.anthology,micro:!!group.micro,optics:!!group.optics,v,draw:chapter.draw};
       byId.set(id,entry);
       entries.push(entry);
     }));
@@ -30,7 +30,7 @@
   function shuffleDeck(random=Math.random,micro=false,anthology=false){
     let deck=[],recent=[];
     return (seconds=[0,0,0])=>{
-      if(!deck.length)deck=entries.filter(e=>e.micro===micro&&e.anthology===anthology&&!cameos.has(e.id));
+      if(!deck.length)deck=entries.filter(e=>e.micro===micro&&e.anthology===anthology&&!e.optics&&!cameos.has(e.id));
       const total=Math.max(8,seconds[0]+seconds[1]+seconds[2]);
       // Change voices regularly, but vary their order between sets of four.
       let candidates=deck.filter(e=>!recent.includes(micro?e.id:e.key));
@@ -58,6 +58,9 @@
   // Both kinds now use the entire orb. Reserve enough time to gather and
   // disperse the silhouette even in the shortest version of a story.
   const short={min:12,max:15,fade:2.5},long={min:25,max:29,fade:3.5};
+  // Revisit the existing particle mesh. This entry has no second drawing
+  // layer and only makes sense in the app with an observed history.
+  const review={id:'recollection',review:true,title:'回望',en:'Looking back'};
   // Quintic easing makes velocity and acceleration zero at both ends.
   // The animation itself keeps advancing throughout either transfer.
   function strengthAt(age,duration,fade){
@@ -67,6 +70,8 @@
   function theatre(random=Math.random){
     const pick=shuffleDeck(random),small=shuffleDeck(random,true);
     const collection=entries.some(e=>e.anthology)?shuffleDeck(random,false,true):null;
+    const optics=entries.filter(e=>e.optics);
+    let ordinary=0,nextLens=5,lens=0,nextReview=0;
     let premiere=!!collection,interlude=false;
     let active=null,wakeAt=null,lastSignal=-1,remaining=2+Math.floor(random()*2);
     let featured=0,lastHero=-Infinity,deepCount=0;
@@ -109,7 +114,7 @@
     function play(entry,start,duration,fade,wall=false){
       active={entry,start,duration,fade,seed:random(),wall,echo:entry.id==='reverie-1-0'?echo:undefined};
     }
-    function frame(clock,now,eligible){
+    function frame(clock,now,eligible,days=0){
       const minute=Math.floor(now/60000),second=(now%60000)/1000;
       const quarter=minute%15===0&&second<12,lead=minute%60===59&&second>=44;
       if(!eligible){
@@ -138,13 +143,28 @@
       const runway=(15-minute%15)*60-second-(minute%60>=45?16:0);
       // Introduce one of the forty authored dreams early. The first normal
       // long scene still responds to work, followed by alternating decks.
-      const timing=!premiere&&remaining?short:long;
-      if(!active&&clock>=wakeAt&&runway>timing.max+2){
-        const entry=premiere?collection():remaining?small(seconds):deep(clock);
-        if(premiere)premiere=false;
-        else remaining=remaining?remaining-1:6+Math.floor(random()*2);
-        const pace=random();
-        play(entry,clock,timing.min+(timing.max-timing.min)*pace,timing.fade+.5*pace);
+      if(!active&&clock>=wakeAt){
+        const brief=!premiere&&remaining>0;
+        const remember=brief&&ordinary>0&&days>=7&&clock>=nextReview;
+        const optical=brief&&optics.length&&ordinary>=nextLens;
+        const timing=brief?short:long;
+        if(runway>(remember||optical?16.8:timing.max)+2){
+          // These replace a short slot, leaving the ordinary decks intact.
+          if(remember){
+            play(review,clock,16.8,1.8);
+            nextReview=clock+2700+random()*900;
+          }else if(optical){
+            play(optics[lens++%optics.length],clock,16.8,3.3);
+            nextLens=ordinary+6+Math.floor(random()*3);
+          }else{
+            const entry=premiere?collection():brief?small(seconds):deep(clock);
+            const pace=random();
+            play(entry,clock,timing.min+(timing.max-timing.min)*pace,timing.fade+.5*pace);
+          }
+          ordinary++;
+          if(premiere)premiere=false;
+          else remaining=remaining?remaining-1:6+Math.floor(random()*2);
+        }
       }
       if(!active)return null;
       const {entry,seed,duration,fade,echo:tones}=active;
