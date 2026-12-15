@@ -168,6 +168,7 @@
       }
       if(departures.length)departures=departures.filter(b=>b.flight<1);
       renderer.draw(bodies,palette,clock);
+      timepiece.breathe(clock);
       spark(clock,palette,quiet);
     }
     function invalidate() {

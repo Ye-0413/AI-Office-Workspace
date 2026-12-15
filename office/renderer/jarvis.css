@@ -160,18 +160,18 @@
 .j-meters,.j-disk {
   --cpu:#57e1d5; --ram:#a59aff;
   display:grid;gap:5px;color:var(--j-muted);white-space:nowrap;
-  font:510 clamp(10px,1vw,14px)/1.1 -apple-system,BlinkMacSystemFont,sans-serif;
+  font:510 clamp(11px,1vw,14px)/1.1 -apple-system,BlinkMacSystemFont,sans-serif;
   font-variant-numeric:tabular-nums;letter-spacing:.035em;
 }
 .j-meters {padding-left:clamp(12px,1.6vw,26px);border-left:1px solid var(--j-line)}
 .j-meters>div,.j-disk>div {display:grid;align-items:center}
-.j-meters>div {grid-template-columns:2.68em auto 3.64em;gap:6px;--cell:var(--cpu)}
+.j-meters>div {grid-template-columns:2.42em auto 3.28em;gap:6px;--cell:var(--cpu)}
 #j-memory {--cell:var(--ram)}
-.j-meters>div[data-level=high] {--cell:var(--j-warning)}
-.j-meters>div[data-level=critical] {--cell:var(--j-error)}
+.j-meters>div[data-level=high] {--tip:#ffce7e}
+.j-meters>div[data-level=critical] {--tip:#ff9969}
 .j-meters b,.j-disk b {text-align:right;color:var(--j-ink);font-size:1.12em;letter-spacing:.01em;font-weight:520}
 .j-meters i {
-  position:relative;display:block;color:var(--cell);width:106px;height:1.07em;
+  position:relative;display:block;color:var(--cell);width:102px;height:1.07em;
   border:1px solid color-mix(in srgb,currentColor 57%,transparent);border-radius:3px;
 }
 .j-meters i::after {
@@ -179,9 +179,12 @@
   background:currentColor;border-radius:0 1px 1px 0;opacity:.8;
 }
 .j-meters i::before {
-  content:"";position:absolute;inset:2px 1.5px 2px 2.5px;
-  background:linear-gradient(90deg,currentColor var(--fill,0%),#b1c8fb2b var(--fill,0%));
-  mask:repeating-linear-gradient(90deg,#000 0 calc(5% - 1px),transparent calc(5% - 1px) 5%);
+  /* Twelve cells with pixel-aligned gaps, including at 1x. Only the
+     final three can warm up, leaving CPU and memory easy to distinguish. */
+  content:"";position:absolute;inset:2px 1px 2px 3px;
+  --lit:var(--fill,0%);
+  background:linear-gradient(90deg,currentColor min(75%,var(--lit)),var(--tip,currentColor) 0 var(--lit),#b1c8fb2b 0);
+  mask:linear-gradient(90deg,#000 calc(100% - 2px),transparent 0) 0 0 / calc(100% / 12) 100% repeat-x;
 }
 .j-meters [data-level=unknown] i {opacity:.55}
 .j-disk {padding-right:clamp(13px,1.3vw,24px);border-right:1px solid var(--j-line)}
@@ -191,7 +194,7 @@
 .j-disk small {font-size:.98em;letter-spacing:0}
 @media(min-width:1410px){.j-meters i{width:126px}}
 @media(max-width:1040px){
-  .j-meters i {width:86px}
+  .j-meters i {width:90px}
   .j-right,.j-context {gap:12px}
   .j-meters {padding-left:12px}
   .j-disk {padding-right:12px}

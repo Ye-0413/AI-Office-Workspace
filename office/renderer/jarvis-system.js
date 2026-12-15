@@ -21,8 +21,8 @@
         const [key,,label]=row.children;
         set(key,metric==='cpu'?'CPU':lang==='en'?'MEM':'内存');
         set(label,n===null?'—':n+'%');
-        const cells=n===null?0:Math.round(n/5);
-        const fill=cells*5+'%';
+        const cells=n?Math.max(1,Math.round(n*12/100)):0;
+        const fill=(cells*100/12)+'%';
         if(row.style.getPropertyValue('--fill')!==fill)row.style.setProperty('--fill',fill);
         const level=n===null?'unknown':n>=95?'critical':n>=85?'high':'normal';
         if(row.dataset.level!==level)row.dataset.level=level;
