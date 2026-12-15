@@ -79,11 +79,6 @@
     const list=Object.hasOwn(phrases,activity)&&phrases[activity];
     return list&&Number.isFinite(index)?list[Math.abs(Math.floor(index))%list.length][language==='en'?1:0]:'';
   }
-  function paletteFor(preference, phase) {
-    if(['ice','ember','ink'].includes(preference))return preference;
-    if(phase==='morning'||phase==='afternoon')return 'ink';
-    return phase==='dawn'||phase==='sunset'?'ember':'ice';
-  }
   function createIdentities() {
     const ids=new Map(), labels=new Map();
     function update(items) {
@@ -158,5 +153,5 @@
     }
     return {mains,children,attention:all.filter(s=>s.priority>=90).length};
   }
-  return Object.freeze({ describe, visible, phrase, paletteFor, createIdentities, families, projection });
+  return Object.freeze({ describe, visible, phrase, createIdentities, families, projection });
 });

@@ -2,6 +2,7 @@
 const {app,BrowserWindow,ipcMain,Menu,screen,shell,dialog}=require('electron');
 const path=require('node:path');
 const fs=require('node:fs');
+const {createSystemMetrics}=require('./lib/system-metrics.cjs');
 const {createSettings}=require('./lib/settings.cjs');
 const {createSessionStore}=require('./lib/session-store.cjs');
 const {createActivityStats}=require('./lib/activity-stats.cjs');
@@ -36,6 +37,8 @@ app.setPath('userData',dataDir);
 if(!app.requestSingleInstanceLock()){app.quit();}
 else {
 let win=null,windowVisibility=null,recovery=null,settings,liveStore,activityStats,usageLog,usageApi,usageRecap,unlockLedger,tokenStore,tokenMonitor,additionalMonitor,manualQuestions,setupManager,monitor,codexQuota,bridge,pruneTimer=null,refreshTimer=null,ready=false,providerMutation=false;
+const systemMonitor=createSystemMetrics();
+let systemMetrics=null;
 const providerQuotas=createProviderQuotas({homeDir:process.env.MINI_OFFICE_DATA_DIR?dataDir:undefined});
 let broadcastScheduled=false,pendingSessions;
 const rendererErrors=[];
@@ -45,9 +48,18 @@ process.on('unhandledRejection',error=>{console.error('[AI Work Space]',error);d
 function current(liveSessions=liveStore.snapshot(),cached=false){
   const monitorStatus=monitor.status(),extraStatus=additionalMonitor.status(),connections=bridge.getConnections({cached}).map(c=>mergeObservationHealth(c,c.provider==='codex'?monitorStatus:extraStatus,liveSessions));
   const tokenStatus=combinedTokenStatus(),tokenUsage={...tokenStore.summary(),importing:tokenStatus.importing,lastScanAt:tokenStatus.lastScanAt,providers:tokenStatus.providers,...(tokenStatus.error?{error:tokenStatus.error}:{})};
-  return{mode:'live',now:Date.now(),avatarStyle:settings.get().avatarStyle,windowVisibility:windowVisibility?.snapshot()||{available:false,hidden:null},sessions:liveSessions,activityStats:activityStats.snapshot(),usageLog:usageLog.status(),tokenUsage,codexQuota:codexQuota.snapshot(),providerQuotas:providerQuotas.snapshot(),questions:manualQuestions.snapshot(),questionStatus:manualQuestions.status(),setup:setupManager.snapshot(),connections,monitor:{running:monitorStatus.running,error:monitorStatus.error||null},version:app.getVersion(),packaged:app.isPackaged};
+  return{mode:'live',now:Date.now(),systemMetrics,avatarStyle:settings.get().avatarStyle,windowVisibility:windowVisibility?.snapshot()||{available:false,hidden:null},sessions:liveSessions,activityStats:activityStats.snapshot(),usageLog:usageLog.status(),tokenUsage,codexQuota:codexQuota.snapshot(),providerQuotas:providerQuotas.snapshot(),questions:manualQuestions.snapshot(),questionStatus:manualQuestions.status(),setup:setupManager.snapshot(),connections,monitor:{running:monitorStatus.running,error:monitorStatus.error||null},version:app.getVersion(),packaged:app.isPackaged};
 }
 function combinedTokenStatus(){const basic=tokenMonitor.status(),extra=additionalMonitor.status(),error=[basic.error,extra.error].filter(Boolean).join('; ');return{...basic,providers:[...new Set([...basic.providers,...extra.providers])],sources:extra.sources,bytesRead:basic.bytesRead+extra.bytesRead,lastScanAt:Math.max(basic.lastScanAt||0,extra.lastScanAt||0)||null,importing:basic.completedScans===0||extra.completedScans===0||basic.pendingFiles>0||extra.pendingFiles>0,...(error?{error}:{})};}
+// Sampling belongs to the heartbeat, never the provider event path. Live
+// updates can still be delivered while the local counters are being read.
+async function heartbeat(){
+  if(!ready||!win||win.isDestroyed())return;
+  if(settings.get().workspaceView==='jarvis'&&!windowVisibility.snapshot().hidden){
+    systemMetrics=await systemMonitor.sample().catch(()=>null);
+  }else systemMetrics=null;
+  broadcast();
+}
 function broadcast(){
   const sessions=pendingSessions;
   pendingSessions=undefined;
@@ -137,7 +149,7 @@ app.whenReady().then(async()=>{
   const loadRoom=()=>win.loadFile(path.join(__dirname,'renderer','index.html'));
   recovery=createRendererRecovery({webContents:win.webContents,reload:loadRoom,log:diagnostics.write,onReset:()=>{ready=false;},
     onExhausted:()=>dialog.showErrorBox(settings.get().language==='en'?'The studio stopped responding':'工作室界面无法恢复',settings.get().language==='en'?'The window crashed repeatedly. Reopen AI Work Space; details are in the usage history folder (diagnostics.log).':'窗口多次崩溃，请重新打开 AI Work Space；记录保存在使用记录文件夹的 diagnostics.log。')});
-  ipcMain.on('office:preload-ready',event=>{if(event.sender!==win.webContents)return;ready=true;recovery.ready();broadcast();setTimeout(writeSmokeReport,1500);});
+  ipcMain.on('office:preload-ready',event=>{if(event.sender!==win.webContents)return;ready=true;recovery.ready();broadcast();heartbeat();setTimeout(writeSmokeReport,1500);});
   ipcMain.on('office:renderer-error',(event,message)=>{if(event.sender===win.webContents){rendererErrors.push(String(message).slice(0,300));diagnostics.write('renderer-error');writeSmokeReport();}});
   bind('snapshot',()=>current());bind('settings',()=>settings.get());
   bind('usage-history',filters=>usageApi.history(filters));
@@ -178,7 +190,7 @@ app.whenReady().then(async()=>{
   // prune() already notifies on state changes. Keep the independent two-second
   // heartbeat for time-based presentation and monitor health.
   pruneTimer=setInterval(()=>{liveStore.prune();usageLog.reconcile(liveStore.snapshot());if(++pruneTicks%12===0)logRejections();},5000);
-  refreshTimer=setInterval(()=>broadcast(),2000);
+  refreshTimer=setInterval(heartbeat,2000);
   win.on('closed',()=>{recovery?.dispose();windowVisibility?.dispose();win=null;});
 }).catch(error=>{console.error('[AI Work Space]',error);app.quit();});
 app.on('window-all-closed',()=>app.quit());

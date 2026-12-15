@@ -20,10 +20,8 @@
     const spark=root.OfficeJarvisSpark.create($('j-spark'));
     const theatre=root.OfficeDreams.theatre();
     let dreamCanvas, painter, dreaming=false, blocked=false, afterglow=null, urgent=false;
-    const paletteButtons=panel.querySelectorAll('[data-palette]');
     const listeners=new AbortController();
     const click=(element,handler)=>element.addEventListener('click',handler,{signal:listeners.signal});
-    for (const element of paletteButtons) click(element,()=>save({jarvisPalette:element.dataset.palette}));
     for (const [id,target] of Object.entries({language:'language-button',settings:'settings-button',usage:'usage-history-button',roster:'roster-button',connections:'connections-button'})) {
       click($('j-'+id),() => $(target).click());
     }
@@ -39,7 +37,8 @@
     }
     const idle={id:null,kind:'idle',speed:.48,priority:0,children:[]};
     let departures=[], items=[], children=0, sessions=new Map(), renderer, width=0,height=0, pixelRatio=0;
-    let lang='zh',palette='ice',quiet=false,hidden=false,frame=0,last=0,clock=0,signature='';
+    const palette='ice';
+    let lang='zh',quiet=false,hidden=false,frame=0,last=0,clock=0,signature='';
     const observer=new ResizeObserver(()=>{if(renderer)sync();});
     function resize() {
       const w=stage.clientWidth, h=stage.clientHeight, dpr=devicePixelRatio;
@@ -293,13 +292,12 @@
       invalidate();
     }
     function update({snapshot,attendance,language,settings,reducedMotion,obscured}){
-      const en=language==='en', prevPalette=palette,paused=quiet,wasHidden=hidden;
+      const en=language==='en', paused=quiet,wasHidden=hidden;
       lang=language;quiet=reducedMotion||settings.lowPower;hidden=obscured;
       const day=root.OfficeDayCycle.at(Date.now());
-      const paletteMode=settings.jarvisPalette||'auto';
       const cast=root.OfficeJarvisState.projection(snapshot.sessions,attendance,lang);
       const count=cast.attention;
-      if(!renderer||!count||paletteMode!=='auto')palette=root.OfficeJarvisState.paletteFor(paletteMode,day.phase);
+      root.OfficeJarvisSystem.update(snapshot.systemMetrics,snapshot.now,lang);
       changeText($('j-clock'),day.clock);
       $('j-clock').title=en?'Hong Kong · '+day.dateEn:'香港时间 · '+day.dateZh;
       panel.hidden=false;office.dataset.palette=palette;
@@ -318,16 +316,11 @@
       changeText($('j-language'),en?'中文':'EN');
       $('j-attention').hidden=!count;
       changeText($('j-attention'),count+(en?' need attention':' 项待处理'));
-      const names=en?['Follow daylight','Ice','Ember','Ink']:['跟随昼夜','冰蓝','琥珀','水墨'];
-      changeText(paletteButtons[0],en?'Auto':'自动');
-      for(const [i,button] of paletteButtons.entries()){
-        title(button,names[i]);button.setAttribute('aria-pressed',String(button.dataset.palette===paletteMode));
-      }
       for(const [id,zh,english] of [['connections','连接工具','Connections'],['roster','会话列表','Sessions'],['settings','偏好设置','Settings'],['language','切换到 English','Switch to Chinese']])title($('j-'+id),en?english:zh);
       if(hidden){afterglow=null;invalidate();return;}
       const before=signature;
       sync();
-      if(before===signature&&(prevPalette!==palette||paused!==quiet||wasHidden))invalidate();
+      if(before===signature&&(paused!==quiet||wasHidden))invalidate();
     }
     function suspend(){
       if(!renderer)return;

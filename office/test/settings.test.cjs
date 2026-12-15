@@ -32,35 +32,21 @@ test('Jarvis is the default view and both views preserve the saved office on mig
   }
 });
 
-test('the Jarvis palette follows time by default and survives workspace changes independently', t => {
+test('retired Jarvis palette settings are ignored without losing unrelated preferences', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-settings-jarvis-palette-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'settings.json');
-  assert.equal(createSettings(dir).get().jarvisPalette, 'auto');
-  const preferences = { workspaceView: 'office', language: 'en', reducedMotion: true, avatarStyle: 'painted' };
-  for (const saved of [preferences, { ...preferences, jarvisPalette: 'unrecognized' }]) {
-    const original = JSON.stringify(saved);
+  const preferences = { workspaceView: 'jarvis', language: 'en', reducedMotion: true };
+  for (const jarvisPalette of ['auto', 'ember', 'ice', 'ink', 'unknown']) {
+    const original = JSON.stringify({ ...preferences, jarvisPalette });
     fs.writeFileSync(file, original);
-    const restored = createSettings(dir).get();
-    assert.equal(restored.jarvisPalette, 'auto');
+    const settings = createSettings(dir);
+    const restored = settings.get();
+    assert.equal(Object.hasOwn(restored, 'jarvisPalette'), false);
     for (const [key, value] of Object.entries(preferences)) assert.equal(restored[key], value);
     assert.equal(fs.readFileSync(file, 'utf8'), original);
-  }
-  const settings = createSettings(dir);
-  for (const jarvisPalette of ['auto', 'ember', 'ice', 'ink']) {
-    settings.set({ jarvisPalette });
-    assert.equal(settings.get().workspaceView, 'office');
-    settings.set({ workspaceView: 'jarvis' });
-    assert.equal(createSettings(dir).get().jarvisPalette, jarvisPalette);
-    settings.set({ workspaceView: 'office' });
-    assert.equal(createSettings(dir).get().jarvisPalette, jarvisPalette);
-  }
-  const persisted = fs.readFileSync(file, 'utf8');
-  for (const jarvisPalette of ['', 'Ice', 'pixel', null, true, 1, {}, ['ember']]) {
-    assert.throws(() => settings.set({ jarvisPalette, workspaceView: 'jarvis' }), /palette/);
-    assert.equal(settings.get().jarvisPalette, 'ink');
-    assert.equal(settings.get().workspaceView, 'office');
-    assert.equal(fs.readFileSync(file, 'utf8'), persisted);
+    settings.set({language:'zh'});
+    assert.equal(Object.hasOwn(JSON.parse(fs.readFileSync(file)), 'jarvisPalette'), false);
   }
 });
 

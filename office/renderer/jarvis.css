@@ -42,18 +42,11 @@
 .jarvis button {border:0;background:none;padding:0;appearance:none;line-height:1.3;outline-offset:3px;color:inherit}
 .jarvis button:focus-visible {outline:2px solid var(--j-accent);border-radius:8px}
 .jarvis svg {width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round}
-.j-header,.j-controls,.j-wordmark,.j-palettes,.j-footer {display:flex;align-items:center}
+.j-header,.j-controls,.j-wordmark,.j-footer {display:flex;align-items:center}
 .j-header,.j-footer {z-index:1}
 .j-controls {gap:clamp(4px,.7vw,12px)}
-.j-controls button,.j-palettes button {display:grid;place-items:center;width:36px;height:36px;color:var(--j-muted);font-size:12px;font-weight:600;border-radius:50%}
+.j-controls button {display:grid;place-items:center;width:36px;height:36px;color:var(--j-muted);font-size:12px;font-weight:600;border-radius:50%}
 .j-controls button:hover {color:var(--j-ink);background:var(--j-line)}
-.j-palettes {gap:2px;padding-left:10px;border-left:1px solid var(--j-line)}
-.j-palettes button {width:27px;height:27px}
-.j-palettes button::before {content:"";width:13px;height:13px;border-radius:50%;background:var(--swatch);box-shadow:inset 0 0 0 1px #adbfd655}
-.j-palettes button[aria-pressed=true]::before {outline:1px solid var(--j-ink);outline-offset:3px}
-.j-palettes [data-palette="ice"] {--swatch:linear-gradient(130deg,#ebf9ff,#4280f3 70%)}
-.j-palettes [data-palette="ember"] {--swatch:linear-gradient(130deg,#fff7cf,#e68732 70%)}
-.j-palettes [data-palette="ink"] {--swatch:linear-gradient(130deg,#fff 30%,#ccc6bb 60%,#485066)}
 .j-stage {position:relative;min-height:0;isolation:isolate}
 .j-stage canvas {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .j-stage .j-body {
@@ -146,23 +139,69 @@
 #j-report footer {border-top:1px solid var(--j-line);margin-top:15px;padding-top:10px}
 #office[data-workspace="jarvis"][data-palette="ink"] :is(.inspector, .settings-dialog, .connections-dialog, .roster-dialog) {color-scheme:light;--panel-hover:#24366b14;--panel-fill:#253a6810;--panel-warning:#913811}
 #office[data-workspace="jarvis"][data-palette="ink"] :is(.button-warm,.button[aria-pressed=true]) {color:white}
-#j-clock {font-variant-numeric:tabular-nums;letter-spacing:.06em;font-size:13px;color:var(--j-muted);margin-right:14px}
-.j-palettes [data-palette=auto] {width:auto;padding:0 9px;margin-right:5px;font-size:11px;font-weight:500;border-radius:8px}
-.j-palettes [data-palette=auto]::before {display:none}
-.j-palettes [data-palette=auto][aria-pressed=true] {color:var(--j-ink);background:var(--j-line)}
 #office[data-workspace=jarvis] #inspect-nickname {display:none}
 .j-name {font-size:clamp(16px,1.65vw,25px);letter-spacing:.055em;font-weight:410}
 .j-name small {font:450 .74em ui-monospace,monospace;letter-spacing:.05em;color:var(--j-muted)}
 .j-label {font-weight:400;letter-spacing:.05em}
 .j-stage[data-crowded=true] .j-name {font-weight:500;letter-spacing:.01em}
 .j-stage[data-crowded=true] .j-name small {margin-left:6px}
-@media(max-width:910px){
-  #j-clock {margin-right:6px}
-  .j-palettes {padding-left:5px}
-}
-
 /* The dark space between pinpoints remains visible even at 1× scale. */
 .j-stage[data-count="0"] .j-body::before {
   background:radial-gradient(closest-side,color-mix(in srgb,var(--j-accent) 6%,transparent),transparent 95%);
 }
 .j-stage .j-dream {z-index:1}
+
+/* Keep the left 86px clear for the native window controls. Fixed columns
+   prevent the wordmark moving when a disk rate changes units. */
+#j-clock {font:440 clamp(23px,2.35vw,35px)/1.1 -apple-system,BlinkMacSystemFont,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.018em}
+.j-context,.j-right {gap:clamp(14px,1.8vw,32px)}
+.j-right {display:flex;align-items:center;justify-self:end}
+.j-meters,.j-disk {
+  --cpu:#57e1d5; --ram:#a59aff;
+  display:grid;gap:5px;color:var(--j-muted);white-space:nowrap;
+  font:510 clamp(10px,1vw,14px)/1.1 -apple-system,BlinkMacSystemFont,sans-serif;
+  font-variant-numeric:tabular-nums;letter-spacing:.035em;
+}
+.j-meters {padding-left:clamp(12px,1.6vw,26px);border-left:1px solid var(--j-line)}
+.j-meters>div,.j-disk>div {display:grid;align-items:center}
+.j-meters>div {grid-template-columns:2.68em auto 3.64em;gap:6px;--cell:var(--cpu)}
+#j-memory {--cell:var(--ram)}
+.j-meters>div[data-level=high] {--cell:var(--j-warning)}
+.j-meters>div[data-level=critical] {--cell:var(--j-error)}
+.j-meters b,.j-disk b {text-align:right;color:var(--j-ink);font-size:1.12em;letter-spacing:.01em;font-weight:520}
+.j-meters i {
+  position:relative;display:block;color:var(--cell);width:106px;height:1.07em;
+  border:1px solid color-mix(in srgb,currentColor 57%,transparent);border-radius:3px;
+}
+.j-meters i::after {
+  content:"";position:absolute;width:2px;height:48%;left:calc(100% + 2px);top:26%;
+  background:currentColor;border-radius:0 1px 1px 0;opacity:.8;
+}
+.j-meters i::before {
+  content:"";position:absolute;inset:2px 1.5px 2px 2.5px;
+  background:linear-gradient(90deg,currentColor var(--fill,0%),#b1c8fb2b var(--fill,0%));
+  mask:repeating-linear-gradient(90deg,#000 0 calc(5% - 1px),transparent calc(5% - 1px) 5%);
+}
+.j-meters [data-level=unknown] i {opacity:.55}
+.j-disk {padding-right:clamp(13px,1.3vw,24px);border-right:1px solid var(--j-line)}
+.j-disk>div {grid-template-columns:1.12em 3.25em 3.3em 2.72em;gap:.42em}
+.j-disk svg {width:1.08em;height:1.08em;stroke-width:1.6;color:var(--cpu)}
+#j-write svg {color:var(--ram)}
+.j-disk small {font-size:.98em;letter-spacing:0}
+@media(min-width:1410px){.j-meters i{width:126px}}
+@media(max-width:1040px){
+  .j-meters i {width:86px}
+  .j-right,.j-context {gap:12px}
+  .j-meters {padding-left:12px}
+  .j-disk {padding-right:12px}
+}
+@media(max-width:910px){
+  .j-meters i {width:66px}
+  .j-controls button {width:31px}
+  .j-controls {gap:1px}
+  .j-right,.j-context {gap:9px}
+  .j-meters {padding-left:9px}
+  .j-disk {padding-right:8px}
+  .j-disk>div {gap:.27em}
+  .j-meters>div {gap:4px}
+}

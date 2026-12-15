@@ -191,15 +191,6 @@ test('provider ordinals survive reordered snapshots, new arrivals, a lone surviv
   assert.equal(names.label('b').ordinal, '01');
 });
 
-test('each manual Jarvis palette overrides the daily cycle and automatic mode tracks every Hong Kong phase', () => {
-  const phases = { dawn: 'ember', morning: 'ink', afternoon: 'ink', sunset: 'ember', night: 'ice' };
-  for (const [phase, expected] of Object.entries(phases)) {
-    assert.equal(Jarvis.paletteFor('auto', phase), expected);
-    assert.equal(Jarvis.paletteFor(undefined, phase), expected);
-    for (const palette of ['ice', 'ink', 'ember']) assert.equal(Jarvis.paletteFor(palette, phase), palette);
-  }
-});
-
 test('bilingual work phrases cycle within their own activity and leave waiting, uncertain and inactive states alone', () => {
   const periods = { coding: 4, designing: 4, planning: 5, searching: 3, reading: 3, testing: 3, running: 4, building: 4 };
   for (const [activity, period] of Object.entries(periods)) {

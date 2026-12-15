@@ -125,6 +125,7 @@
   <script defer src="dreams/mind.js"></script>
   <script defer src="jarvis-particles.js"></script>
   <script defer src="jarvis-stats.js"></script>
+  <script defer src="jarvis-system.js"></script>
   <script defer src="jarvis-spark.js"></script>
   <script defer src="jarvis-view.js"></script>
   <script defer src="app.js"></script>
@@ -135,18 +136,24 @@
       <header class="j-header">
         <div class="j-context">
           <time id="j-clock"></time>
-          <div class="j-palettes" role="group">
-            <button type="button" data-palette="auto"></button>
-            <button type="button" data-palette="ice"></button><button type="button" data-palette="ember"></button><button type="button" data-palette="ink"></button>
+          <div class="j-meters">
+            <div id="j-cpu"><span>CPU</span><i aria-hidden="true"></i><b>—</b></div>
+            <div id="j-memory"><span>MEM</span><i aria-hidden="true"></i><b>—</b></div>
           </div>
         </div>
         <div class="j-wordmark"><canvas id="j-spark" width="120" height="120" aria-hidden="true"></canvas><span>JARVIS</span></div>
-        <nav class="j-controls" aria-label="Jarvis">
-          <button type="button" id="j-language">EN</button>
-          <button type="button" id="j-connections"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-9v14m5-17v20m5-15v10m4-7v4"/></svg></button>
-          <button type="button" id="j-roster"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h13M8 12h13M8 19h13M3 5h.3M3 12h.3M3 19h.3"/></svg></button>
-          <button type="button" id="j-settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h5m4 0h11M2 12h12m4 0h4M2 18h6m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg></button>
-        </nav>
+        <div class="j-right">
+          <div class="j-disk">
+            <div id="j-read"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v10m-4-4 4 4 4-4M3 14.5h10"/></svg><span></span><b>—</b><small></small></div>
+            <div id="j-write"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12V2m-4 4 4-4 4 4M3 14.5h10"/></svg><span></span><b>—</b><small></small></div>
+          </div>
+          <nav class="j-controls" aria-label="Jarvis">
+            <button type="button" id="j-language">EN</button>
+            <button type="button" id="j-connections"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-9v14m5-17v20m5-15v10m4-7v4"/></svg></button>
+            <button type="button" id="j-roster"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h13M8 12h13M8 19h13M3 5h.3M3 12h.3M3 19h.3"/></svg></button>
+            <button type="button" id="j-settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h5m4 0h11M2 12h12m4 0h4M2 18h6m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg></button>
+          </nav>
+        </div>
       </header>
       <div id="j-stage" class="j-stage"></div>
       <footer class="j-footer">

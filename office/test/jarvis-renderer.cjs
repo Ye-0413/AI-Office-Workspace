@@ -62,6 +62,11 @@ app.whenReady().then(async()=>{
   await until('window.paints>3');
   const bodyCount=n=>`document.querySelectorAll('#j-stage .j-body').length===${n}`;
   const centered=async()=>{
+    assert.equal(await run(`(()=>{
+      const edge=selector=>document.querySelector(selector).getBoundingClientRect();
+      return edge('.j-context').left>=80&&edge('.j-meters').right+8<=edge('.j-wordmark').left
+        &&edge('.j-wordmark').right+8<=edge('.j-disk').left&&edge('.j-controls').right<=innerWidth;
+    })()`),true,'native controls, live values and centred wordmark fit at 800px');
     for(const selector of ['.j-wordmark','#j-quotas']){
       const bounds=await run(`(()=>{const r=document.querySelector('${selector}').getBoundingClientRect();
         return {width:r.width,height:r.height,offset:(r.left+r.right-innerWidth)/2};})()`);
@@ -80,6 +85,7 @@ app.whenReady().then(async()=>{
   assert.equal(await run(`${spark}.clientWidth>0&&${spark}.clientHeight>0`),true);
   await run(`window.sparkFrame=${spark}.toDataURL();void 0`);
   await until(`${spark}.toDataURL()!==window.sparkFrame`);
+  await until('report[0].step===1');
   await run('shiftTime(Date.UTC(2026,11,15,15,59,51))');
   await until('document.getElementById("j-stage").dataset.dream==="clock"');
   await run('shiftTime(Date.UTC(2026,11,15,16,0,3))');
@@ -116,11 +122,19 @@ app.whenReady().then(async()=>{
   await until("document.querySelector('#j-report section:nth-child(2) [role=status]').textContent==='已更新'");
   assert.deepEqual(queries,['antigravity']);await click('#j-report [data-close-dialog]');
   await run('window.original=document.querySelector(".j-body");void 0');
-  for(const palette of ['ember','ink','ice']){
-    await click('.j-palettes [data-palette='+palette+']');
-    await until(`document.getElementById('office').dataset.palette==='${palette}'`);
-    assert.equal(await run('window.original===document.querySelector(".j-body")'),true);
-  }
+  assert.equal(await run('document.querySelector(".j-palettes")'),null);
+  const gauges='[...document.querySelectorAll(".j-meters b,.j-disk b")].map(el=>el.textContent)';
+  assert.deepEqual(await run(gauges),['—','—','—','—']);
+  const now=Date.now(),systemMetrics={cpu:100,memory:76,read:87442100,write:0,observedAt:now};
+  send([first,child,waiter],{systemMetrics},now);
+  await until('document.querySelector("#j-cpu b").textContent==="100%"');
+  assert.deepEqual(await run(gauges),['100%','76%','87.4','0']);
+  assert.equal(await run('document.querySelector("#j-read small").textContent'),'MB/s');
+  assert.equal(await run('window.original===document.querySelector(".j-body")'),true);
+  assert.ok(await run('parseFloat(getComputedStyle(document.querySelector("#j-clock")).fontSize)')>=22);
+  send([first,child,waiter],{},now+8000);
+  await until('document.querySelector("#j-cpu b").textContent==="—"');
+  assert.deepEqual(await run(gauges),['—','—','—','—']);
   await click('#j-roster');await click('#roster-list button');await until('!document.getElementById("inspector").hidden');await click('#close-inspector');
   const fourteen=Array.from({length:14},(_,i)=>task('item-'+i,['planning','testing','reading','coding'][i%4]));
   const pools=quota(31);
