@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { actorKey } = require('./provider-events.cjs');
+const { createJarvisHistory } = require('./jarvis-history.cjs');
 const TIME_ZONE = 'Asia/Hong_Kong';
 const DAY = 86400000, OFFSET = 8 * 3600000;
 const ACTIVITIES = new Set(['reading', 'searching', 'planning', 'coding', 'designing', 'testing', 'building', 'running', 'waiting-tool', 'waiting-user', 'error', 'unknown', 'idle']);
@@ -102,6 +103,16 @@ function createUsageLog({ dataDir, now = Date.now, staleMs = 180000 } = {}) {
       PRAGMA user_version=2; COMMIT;`);
     checkFiles();
   } catch (cause) { fail('open', cause); try { db?.close(); } catch {} db = null; }
+  const history = createJarvisHistory(() => {
+    if (!db || closed) throw new Error('Usage history unavailable');
+    checkFiles();
+    return db;
+  });
+  function jarvisHistory() {
+    let time;
+    try { time = clock(); } catch { return history.snapshot(); }
+    return history.snapshot(time, date(time));
+  }
   const emptyTotals = () => ({ agents: 0, roots: 0, helpers: 0, events: 0, turns: 0, toolCalls: 0, failures: 0, activeMs: 0, waitingMs: 0 });
   function transaction(fn) {
     if (!db || closed) return false;
@@ -116,6 +127,7 @@ function createUsageLog({ dataDir, now = Date.now, staleMs = 180000 } = {}) {
       const finish = Math.min(end, (Math.floor((start + OFFSET) / DAY) + 1) * DAY - OFFSET), ms = (finish - start) * sign, day = date(start);
       db.prepare('INSERT INTO actor_days(actor_id,day,active_ms,waiting_ms) VALUES(?,?,?,?) ON CONFLICT(actor_id,day) DO UPDATE SET active_ms=active_ms+excluded.active_ms,waiting_ms=waiting_ms+excluded.waiting_ms').run(id, day, waiting ? 0 : ms, waiting ? ms : 0);
       db.prepare('INSERT INTO activity_days(actor_id,day,activity,ms) VALUES(?,?,?,?) ON CONFLICT(actor_id,day,activity) DO UPDATE SET ms=ms+excluded.ms').run(id, day, activity, ms);
+      if (!waiting) history.changed(day);
       start = finish;
     }
   }
@@ -163,7 +175,7 @@ function createUsageLog({ dataDir, now = Date.now, staleMs = 180000 } = {}) {
       credits.set(id, { meteredStart, meteredEnd, meteredActivity, meteredStatus });
     }
     for (const [id, snapshot] of snapshots) {
-      const archived = db.prepare('SELECT last_seen_at FROM actors WHERE id=?').get(id);
+      const archived = db.prepare('SELECT last_seen_at,parent_id FROM actors WHERE id=?').get(id);
       if (!archived) continue;
       const state = stateOf(snapshot), old = tracks.get(id);
       // Accepted passive metadata can move archive last_seen_at without moving
@@ -172,6 +184,7 @@ function createUsageLog({ dataDir, now = Date.now, staleMs = 180000 } = {}) {
       const continuous = old && state.lastEventAt !== null && state.lastEventAt >= old.lastEventAt;
       // Future-dated or regressing evidence cannot open a metered interval.
       if (state.lastEventAt === null || state.lastEventAt > time || old && state.lastEventAt < old.lastEventAt || !continuous && state.lastEventAt < archived.last_seen_at) continue;
+      if (!archived.parent_id && identifier(snapshot.parentId, 8192)) history.changed();
       next.set(id, { ...state, cursor: Math.max(time, old?.cursor ?? time), ...(credits.get(id) || { meteredStart: time, meteredEnd: time, meteredActivity: state.activity, meteredStatus: state.status }) });
       db.prepare('UPDATE actors SET parent_id=CASE WHEN ?<>\'\' THEN ? ELSE parent_id END,project_name=CASE WHEN ?<>\'\' THEN ? ELSE project_name END,status=?,activity=? WHERE id=?').run(identifier(snapshot.parentId, 8192) ? snapshot.parentId : '', identifier(snapshot.parentId, 8192) ? snapshot.parentId : '', text(snapshot.projectName, 128), text(snapshot.projectName, 128), state.status, state.activity, id);
     }
@@ -191,10 +204,12 @@ function createUsageLog({ dataDir, now = Date.now, staleMs = 180000 } = {}) {
       const observedParent = snapshot?.parentId || event.parentId;
       const parent = identifier(observedParent, 8192) ? observedParent : event.subagentId ? actorKey(event.provider, event.sessionId) : '';
       const project = text(snapshot?.projectName, 128), day = date(at);
-      const exists = !!db.prepare('SELECT 1 FROM actors WHERE id=?').get(id);
+      const existing = db.prepare('SELECT parent_id FROM actors WHERE id=?').get(id);
+      // A parent may first become known after the actor has already worked.
+      if (existing && !existing.parent_id && parent) history.changed();
       db.prepare('INSERT INTO actors(id,provider,parent_id,project_name,first_seen_at,last_seen_at,status,activity) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET parent_id=CASE WHEN excluded.parent_id<>\'\' THEN excluded.parent_id ELSE actors.parent_id END,project_name=CASE WHEN excluded.project_name<>\'\' THEN excluded.project_name ELSE actors.project_name END,first_seen_at=MIN(first_seen_at,excluded.first_seen_at),last_seen_at=MAX(last_seen_at,excluded.last_seen_at),status=CASE WHEN excluded.last_seen_at>=actors.last_seen_at THEN excluded.status ELSE actors.status END,activity=CASE WHEN excluded.last_seen_at>=actors.last_seen_at THEN excluded.activity ELSE actors.activity END').run(id, event.provider, parent, project, at, at, state.status, state.activity);
       db.prepare('INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(fingerprint, id, at, time, day, event.event, state.activity, state.status, permitted.toolName, permitted.outcome, permitted.source, permitted.kind, permitted.turnId);
-      db.prepare('UPDATE archive_totals SET agents=agents+?,events=events+1 WHERE singleton=1').run(Number(!exists));
+      db.prepare('UPDATE archive_totals SET agents=agents+?,events=events+1 WHERE singleton=1').run(Number(!existing));
       let turns = 0, tools = 0;
       const mark = (kind, identity) => Number(db.prepare('INSERT OR IGNORE INTO boundaries VALUES(?,?,?)').run(id, kind, identity).changes);
       if (!['metadata', 'session-start', 'session-end'].includes(event.event) && (permitted.turnId || event.event === 'turn-start')) turns = mark('turn', permitted.turnId || fingerprint);
@@ -299,6 +314,6 @@ function createUsageLog({ dataDir, now = Date.now, staleMs = 180000 } = {}) {
     }
     closed = true; return !error;
   }
-  return Object.freeze({ record, reconcile, query, events, recap, lifetime, status, close });
+  return Object.freeze({ record, reconcile, query, events, recap, lifetime, jarvisHistory, status, close });
 }
 module.exports = { createUsageLog, TIME_ZONE };

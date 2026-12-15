@@ -38,7 +38,7 @@ if(!app.requestSingleInstanceLock()){app.quit();}
 else {
 let win=null,windowVisibility=null,recovery=null,settings,liveStore,activityStats,usageLog,usageApi,usageRecap,unlockLedger,tokenStore,tokenMonitor,additionalMonitor,manualQuestions,setupManager,monitor,codexQuota,bridge,pruneTimer=null,refreshTimer=null,ready=false,providerMutation=false;
 const systemMonitor=createSystemMetrics();
-let systemMetrics=null;
+let systemMetrics=null,jarvisHistory=null;
 const providerQuotas=createProviderQuotas({homeDir:process.env.MINI_OFFICE_DATA_DIR?dataDir:undefined});
 let broadcastScheduled=false,pendingSessions;
 const rendererErrors=[];
@@ -48,7 +48,7 @@ process.on('unhandledRejection',error=>{console.error('[AI Work Space]',error);d
 function current(liveSessions=liveStore.snapshot(),cached=false){
   const monitorStatus=monitor.status(),extraStatus=additionalMonitor.status(),connections=bridge.getConnections({cached}).map(c=>mergeObservationHealth(c,c.provider==='codex'?monitorStatus:extraStatus,liveSessions));
   const tokenStatus=combinedTokenStatus(),tokenUsage={...tokenStore.summary(),importing:tokenStatus.importing,lastScanAt:tokenStatus.lastScanAt,providers:tokenStatus.providers,...(tokenStatus.error?{error:tokenStatus.error}:{})};
-  return{mode:'live',now:Date.now(),systemMetrics,avatarStyle:settings.get().avatarStyle,windowVisibility:windowVisibility?.snapshot()||{available:false,hidden:null},sessions:liveSessions,activityStats:activityStats.snapshot(),usageLog:usageLog.status(),tokenUsage,codexQuota:codexQuota.snapshot(),providerQuotas:providerQuotas.snapshot(),questions:manualQuestions.snapshot(),questionStatus:manualQuestions.status(),setup:setupManager.snapshot(),connections,monitor:{running:monitorStatus.running,error:monitorStatus.error||null},version:app.getVersion(),packaged:app.isPackaged};
+  return{mode:'live',now:Date.now(),systemMetrics,jarvisHistory,avatarStyle:settings.get().avatarStyle,windowVisibility:windowVisibility?.snapshot()||{available:false,hidden:null},sessions:liveSessions,activityStats:activityStats.snapshot(),usageLog:usageLog.status(),tokenUsage,codexQuota:codexQuota.snapshot(),providerQuotas:providerQuotas.snapshot(),questions:manualQuestions.snapshot(),questionStatus:manualQuestions.status(),setup:setupManager.snapshot(),connections,monitor:{running:monitorStatus.running,error:monitorStatus.error||null},version:app.getVersion(),packaged:app.isPackaged};
 }
 function combinedTokenStatus(){const basic=tokenMonitor.status(),extra=additionalMonitor.status(),error=[basic.error,extra.error].filter(Boolean).join('; ');return{...basic,providers:[...new Set([...basic.providers,...extra.providers])],sources:extra.sources,bytesRead:basic.bytesRead+extra.bytesRead,lastScanAt:Math.max(basic.lastScanAt||0,extra.lastScanAt||0)||null,importing:basic.completedScans===0||extra.completedScans===0||basic.pendingFiles>0||extra.pendingFiles>0,...(error?{error}:{})};}
 // Sampling belongs to the heartbeat, never the provider event path. Live
@@ -56,6 +56,7 @@ function combinedTokenStatus(){const basic=tokenMonitor.status(),extra=additiona
 async function heartbeat(){
   if(!ready||!win||win.isDestroyed())return;
   if(settings.get().workspaceView==='jarvis'&&!windowVisibility.snapshot().hidden){
+    jarvisHistory=usageLog.jarvisHistory();
     systemMetrics=await systemMonitor.sample().catch(()=>null);
   }else systemMetrics=null;
   broadcast();
@@ -126,6 +127,7 @@ app.whenReady().then(async()=>{
   settings=createSettings(app.getPath('userData'));
   activityStats=createActivityStats({dataDir:app.getPath('userData')});
   usageLog=createUsageLog({dataDir:app.getPath('userData'),staleMs:180000});
+  if(settings.get().workspaceView==='jarvis')jarvisHistory=usageLog.jarvisHistory();
   tokenStore=createSessionUsageStore({dataDir:app.getPath('userData')});
   tokenMonitor=createSessionUsageMonitor({store:tokenStore});
   manualQuestions=createManualQuestions({dataDir:app.getPath('userData'),onChange:broadcast});
