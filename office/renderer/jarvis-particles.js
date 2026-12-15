@@ -5,7 +5,7 @@
   'use strict';
   const vertex = `
   precision highp float;
-  attribute vec4 samplePoint;
+  attribute vec4 samplePoint, dreamPoint, dreamInk;
   uniform vec2 viewport;
   uniform float rest, grid, dye;
   uniform vec3 base, light, edge, oldBase, oldLight, oldEdge;
@@ -13,7 +13,7 @@
   uniform vec4 motifA, motifB;
   uniform vec4 workA, workB, helpers;
   uniform vec3 origin, destination;
-  uniform vec4 behavior; // alert, gesture, microdream, room amplitude
+  uniform vec4 behavior; // alert, gesture, dream progress, room amplitude
   uniform vec4 phase;  // local time, personal phase, common pulse, emphasis
   uniform vec4 change; // old surface, new surface, morph, flight
   uniform vec4 paint;  // opacity, pixel ratio, particle radius, original seed
@@ -310,7 +310,6 @@
     vec2 path=frame.xy+vec2(-delta.y,delta.x)*(.11*sin(flight*3.141593));
     float projection=1./(1.-.115*p.z);
     vec2 pt=path+frame.z*vec2(p.x,-p.y)*projection;
-    gl_Position=vec4(pt/viewport*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);
     float crest=pow(max(0.,cos(v*32.+2.6*sin(TAU*u*3.+t)+t*1.33)),8.);
     float flicker=.78+.22*sin(21.*noise+t*1.24+2.5*v);
     float depth=clamp(.62+.59*p.z,.13,1.);
@@ -327,10 +326,7 @@
       glint=mix(glint,.24+.68*current,rest);
       heat=mix(heat,clamp(.38+.26*current+.31*depth+.12*noise,0.,1.),rest);
       float lightness=(.28+.76*smoothstep(-.48,.62,p.z))*(.6+.31*current+.21*noise);
-      // A small, stable subset leaves the breathing shell for a sketch.
-      // The rest keep their own phase and never dim or change density.
-      float home=1.-behavior.z*(1.-smoothstep(.09,.13,salt));
-      power=mix(power,paint.x*lightness*selected*home,rest);
+      power=mix(power,paint.x*lightness*selected,rest);
     }
     if(change.y>6.5){
       power*=.53+1.12*pow(.5+.5*cos(2.*TAU*u-t*2.1),3.);
@@ -355,7 +351,23 @@
     }
     float activeSize=mix(paint.z,clamp(frame.z*.021,2.7,4.95),detailed);
     float scale=mix(activeSize*(.71+noise*.54+.12*crest),clamp(frame.z*.015,2.35,4.6)*(.87+.32*noise+.12*current),rest);
-    gl_PointSize=max(1.6,paint.y*scale*projection);
+    float diameter=scale*projection;
+    if(behavior.z>0.){
+      // One trajectory per dot. The stagger closes at both ends, so the
+      // entire dream replaces the sphere and returns without a second layer.
+      float k=behavior.z;
+      float arc=k*(1.-k);
+      float flow=k+arc*(.54*sin(TAU*v+u*3.)+.26*(noise-.5));
+      vec2 route=dreamPoint.xy-pt;
+      vec2 normal=vec2(-route.y,route.x);
+      pt+=route*flow+normal*arc*(.63+.38*p.z);
+      power=mix(power*dreamInk.a,dreamPoint.w*paint.x,flow);
+      pigment=mix(pigment,dreamInk.rgb,flow);
+      diameter=mix(diameter,dreamPoint.z,flow);
+      crisp=mix(crisp,.86,flow);
+    }
+    gl_Position=vec4(pt/viewport*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);
+    gl_PointSize=max(1.6,paint.y*diameter);
   }`;
   const fragment = `
   precision mediump float;
@@ -397,6 +409,9 @@
     for(const name of ['dye','oldBase','oldLight','oldEdge','workA','workB','helpers','grid','rest','motifA','motifB','variation','base','edge','light','behavior','origin','destination','phase','change','paint','viewport'])location[name]=gl.getUniformLocation(program,name);
     const buffers=new Map();
     const attr=gl.getAttribLocation(program,'samplePoint');
+    const target=gl.getAttribLocation(program,'dreamPoint');
+    const ink=gl.getAttribLocation(program,'dreamInk');
+    const stream=root.OfficeDreamMorph.create(),storyBuffer=gl.createBuffer();
     const rowsFor=(radius,child)=>child?(radius>100?25:16)
       :radius>190?112:radius>130?88:radius>95?68:radius>66?52:radius>44?38:28;
     // Each mesh is uploaded once. The idle index buffer references exactly
@@ -404,14 +419,21 @@
     function mesh(rows) {
       if(!buffers.has(rows)){
         const buffer=gl.createBuffer(),indices=gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,points(rows),gl.STATIC_DRAW);
+        const coordinates=points(rows);
+        gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,coordinates,gl.STATIC_DRAW);
         const subset=[];
         for(let y=0;y<rows;y+=4)for(let x=0;x<2*rows;x+=2)subset.push(y*2*rows+x);
         const sleepingCount=subset.length;
         if(rows>=50)for(let y=2;y<rows;y+=4)for(let x=0;x<2*rows;x+=2)subset.push(y*2*rows+x);
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indices);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(subset),gl.STATIC_DRAW);
-        buffers.set(rows,{buffer,indices,sleepingCount,count:subset.length});
+        // Lay out matching material coordinates for the dynamic dream
+        // buffer. The first samples are the exact resting vertices.
+        const homes=rows>=50?new Float32Array(subset.length*4):coordinates;
+        if(rows>=50)subset.forEach((index,i)=>{
+          for(let k=0;k<4;k++)homes[4*i+k]=coordinates[index*4+k];
+        });
+        buffers.set(rows,{buffer,indices,sleepingCount,count:subset.length,homes});
       }
       return buffers.get(rows);
     }
@@ -453,7 +475,8 @@
           gl.uniform3fv(location.oldLight,prior.light);
           gl.uniform3fv(location.oldEdge,prior.edge);
         }
-        gl.uniform4f(location.behavior,kind==='error'?2:kind==='wait'?1:0,body.lastGesture||0,body.micro||0,amplitude);
+        const alert=kind==='error'?2:kind==='wait'?1:0;
+        const dream=body.dream;
         gl.uniform3fv(location.edge,edge);
         gl.uniform3fv(location.base,base);gl.uniform3fv(location.light,light);
         gl.uniform3f(location.origin,from.x,from.y,from.r);
@@ -470,7 +493,23 @@
           const size=body.child?Math.max(2.8,Math.min(5,r*.036)):Math.max(3.1,Math.min(7,2.9*r/rows));
           const density=Math.min(1,Math.max(.75,Math.pow(r/rows,1.38)*.42));
           gl.uniform4f(location.paint,body.opacity*weight*(density+(1-density)*rest)*(palette==='ink' ? .89 : 1),ratio,size,body.priorSeed);
-          const {buffer,indices,count,sleepingCount}=mesh(rows);
+          const {buffer,indices,count,sleepingCount,homes}=mesh(rows);
+          const story=dream?.strength>0?stream.pack(dream,homes,w,h,clock):null;
+          gl.uniform4f(location.behavior,alert,body.lastGesture||0,story?dream.strength:0,amplitude);
+          if(story){
+            const stride=root.OfficeDreamMorph.stride*4;
+            gl.bindBuffer(gl.ARRAY_BUFFER,storyBuffer);
+            gl.bufferData(gl.ARRAY_BUFFER,story.points,gl.STREAM_DRAW);
+            gl.vertexAttribPointer(attr,4,gl.FLOAT,false,stride,0);
+            gl.enableVertexAttribArray(target);
+            gl.vertexAttribPointer(target,4,gl.FLOAT,false,stride,16);
+            gl.enableVertexAttribArray(ink);
+            gl.vertexAttribPointer(ink,4,gl.FLOAT,false,stride,32);
+            gl.drawArrays(gl.POINTS,0,story.count);
+            gl.disableVertexAttribArray(target);
+            gl.disableVertexAttribArray(ink);
+            return;
+          }
           gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
           gl.vertexAttribPointer(attr,4,gl.FLOAT,false,0,0);
           if(rest===1||rows>=50){
@@ -483,13 +522,13 @@
         }else project(current,1);
       }
     }
-    return {draw,dispose(){for(const b of buffers.values()){gl.deleteBuffer(b.buffer);gl.deleteBuffer(b.indices);}gl.deleteProgram(program);}};
+    return {draw,dispose(){gl.deleteBuffer(storyBuffer);for(const b of buffers.values()){gl.deleteBuffer(b.buffer);gl.deleteBuffer(b.indices);}gl.deleteProgram(program);}};
   }
 
   // Keep an actual animated spatial form on displays with WebGL disabled.
   function fallback(canvas) {
     const ctx=canvas.getContext('2d');
-    const coords=points(27);
+    const coords=points(27),stream=root.OfficeDreamMorph.create();
     return {dispose(){},draw(bodies,palette,clock,w,h,ratio) {
       ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);
       for(const b of bodies){
@@ -503,7 +542,10 @@
         const rgb=c=>'rgb('+tint(c.base,c.light,.38).map(v=>Math.round(v*255)).join(',')+')';
         const start=rgb(prior),end=rgb(color);
         ctx.fillStyle=end;
-        for(let i=0;i<coords.length;i+=4) {
+        const story=b.dream?.strength>0?stream.pack(b.dream,coords,w,h,clock):null;
+        const population=story?.count??coords.length/4;
+        for(let index=0;index<population;index++) {
+          const i=index*4%coords.length;
           if(amount<1)ctx.fillStyle=coords[i+3]<amount?end:start;
           const a=coords[i]*Math.PI*2+time*.18, v=coords[i+1]*2-1;
           const wave=(b.work?b.work.shape.reduce((sum,w,i)=>sum+w*Math.sin((i+2)*a+time+v*5),0):Math.sin((form+2)*a+time+v*5)), z=Math.sqrt(1-v*v);
@@ -514,7 +556,17 @@
           const size=Math.max(1,radius/105)*(1+coords[i+2]);
           const dx=b.child?radius*(1+.03*v+.084*deviation)*Math.cos(a):r*z*Math.cos(a);
           const dy=b.child?radius*(.57*Math.sin(a)+.081*deviation):r*(v+.09*wave);
-          ctx.fillRect(x+ca*dx-sa*dy,y+ca*dy+sa*dx,size,size);
+          let px=x+ca*dx-sa*dy,py=y+ca*dy+sa*dx,d=size;
+          if(story){
+            const k=b.dream.strength,j=index*root.OfficeDreamMorph.stride,data=story.points;
+            const tx=data[j+4]-px,ty=data[j+5]-py,arc=.65*k*(1-k);
+            px+=k*tx-arc*ty;py+=k*ty+arc*tx;
+            d+=k*(data[j+6]*.51-d);
+            ctx.globalAlpha=Math.min(1,ctx.globalAlpha*data[j+11]*(1-k)+data[j+7]*b.opacity*k);
+            const c=coords[i+3]<amount?color:prior;
+            ctx.fillStyle='rgb('+c.base.map((v,n)=>Math.round(255*((v*.62+c.light[n]*.38)*(1-k)+data[j+8+n]*k))).join(',')+')';
+          }
+          ctx.fillRect(px,py,d,d);
         }
       }
     }};

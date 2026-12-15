@@ -149,7 +149,6 @@
 .j-stage[data-count="0"] .j-body::before {
   background:radial-gradient(closest-side,color-mix(in srgb,var(--j-accent) 6%,transparent),transparent 95%);
 }
-.j-stage .j-dream {z-index:1}
 
 /* Keep the left 86px clear for the native window controls. Fixed columns
    prevent the wordmark moving when a disk rate changes units. */

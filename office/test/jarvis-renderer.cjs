@@ -90,6 +90,7 @@ app.whenReady().then(async()=>{
   await until('document.getElementById("j-stage").dataset.dream==="clock"');
   await run('shiftTime(Date.UTC(2026,11,15,16,0,3))');
   await until('document.getElementById("j-stage").dataset.dream==="fireworks"');
+  assert.equal(await run('document.querySelectorAll("#j-stage canvas").length'),1);
   const first=task('one'), child=task('two','reading','one'),waiter=task('three','waiting-user');
   send([first]);await until('report[0].id==="one"&&report[0].form===1');
   const firstHue=await run('report[0].hue');
@@ -204,10 +205,12 @@ app.whenReady().then(async()=>{
   assert.equal(await run('document.getElementById("j-clock").dateTime.slice(11,16)'),'00:02');
   assert.equal(await run('solves'),0);
   const solved=await run('solves');
-  const samples=await run('('+require('./jarvis-sampling.cjs').toString()+')()');
+  const samples=await run('(()=>{try{return ('+require('./jarvis-sampling.cjs').toString()+')()}catch(e){return {failure:e.stack}}})()');
+  assert.ok(!samples.failure,samples.failure);
   assert.equal(samples.main,361);
   assert.equal(samples.child,361);
   assert.equal(samples.retargets,7);
+  assert.equal(samples.transformation,true);
   assert.equal(samples.engine,'webgl');
   assert.deepEqual(errors,[]);console.log(JSON.stringify({ok:true,scope:'jarvis',queries,solved,samples,errors}));
 }).catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>{

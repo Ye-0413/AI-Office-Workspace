@@ -49,6 +49,9 @@
   }
 
   const activities={code:2,build:2,test:3,read:1,search:1,think:3,run:2};
+  // Both kinds now use the entire orb. Reserve enough time to gather and
+  // disperse the silhouette even in the shortest version of a story.
+  const short={min:12,max:15,fade:2.5},long={min:25,max:29,fade:3.5};
   function theatre(random=Math.random){
     const pick=shuffleDeck(random),small=shuffleDeck(random,true);
     let active=null,wakeAt=null,lastSignal=-1,remaining=2+Math.floor(random()*2);
@@ -84,8 +87,8 @@
       }
       return pick(seconds);
     }
-    function play(entry,clock,duration,wall=false){
-      active={entry,start:clock,duration,seed:random(),wall,echo:entry.id==='reverie-1-0'?echo:undefined};
+    function play(entry,start,duration,fade,wall=false){
+      active={entry,start,duration,fade,seed:random(),wall,echo:entry.id==='reverie-1-0'?echo:undefined};
     }
     function frame(clock,now,eligible){
       const minute=Math.floor(now/60000),second=(now%60000)/1000;
@@ -96,37 +99,39 @@
       }
       today(now);
       if(wakeAt===null){
-        wakeAt=clock+16+random()*8;
+        wakeAt=clock+20+random()*8;
         // No replay of cues missed while the app was asleep or busy.
         if((quarter&&second>1)||(lead&&second>45))lastSignal=minute;
       }
       if(active){
         const age=(active.wall?now/1000:clock)-active.start;
         if(age<0||age>=active.duration){
-          active=null;wakeAt=clock+30+random()*16;
+          active=null;wakeAt=clock+50+random()*23;
         }
       }
       if((quarter||lead)&&lastSignal!==minute){
         lastSignal=minute;
-        play(byId.get(minute%60===0?'fireworks':'clock'),minute*60+(lead?44:0),lead?16:12,true);
+        const duration=lead?16:12;
+        play(byId.get(minute%60===0?'fireworks':'clock'),minute*60+(lead?44:0),duration,duration*.126,true);
       }
-      // Six or seven eight-second sketches for every 17-second full story
-      // keeps roughly four fifths of ordinary idle time for breathing.
+      // Check the longest possible version before drawing any cards. Allow
+      // a small quiet margin before a cue, including the pre-hour clock.
       const runway=(15-minute%15)*60-second-(minute%60>=45?16:0);
-      if(!active&&clock>=wakeAt&&runway>(remaining?10:19)){
-        if(remaining){
-          remaining--;
-          play(small(seconds),clock,7+random()*2);
-        }else{
-          remaining=6+Math.floor(random()*2);
-          play(deep(clock),clock,16+random()*2);
-        }
+      const timing=remaining?short:long;
+      if(!active&&clock>=wakeAt&&runway>timing.max+2){
+        const entry=remaining?small(seconds):deep(clock);
+        remaining=remaining?remaining-1:6+Math.floor(random()*2);
+        const pace=random();
+        play(entry,clock,timing.min+(timing.max-timing.min)*pace,timing.fade+.5*pace);
       }
       if(!active)return null;
-      const {entry,seed,duration,echo:tones}=active;
-      const t=((active.wall?now/1000:clock)-active.start)/duration;
-      const s=Math.min(1,t/.126,(1-t)/.126);
-      return {entry,t,seed,duration,strength:s*s*(3-2*s),echo:tones};
+      const {entry,seed,duration,fade,echo:tones}=active;
+      const age=(active.wall?now/1000:clock)-active.start;
+      // Quintic easing makes velocity and acceleration zero at both ends.
+      // Keep the actual animation clock linear throughout either transfer.
+      const s=Math.min(1,age/fade,(duration-age)/fade);
+      const strength=s*s*s*(10+s*(6*s-15));
+      return {entry,t:age/duration,seed,duration,strength,echo:tones};
     }
     return {frame,observe};
   }

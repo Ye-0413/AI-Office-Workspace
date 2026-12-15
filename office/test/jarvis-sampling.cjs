@@ -57,8 +57,37 @@ module.exports=function sampleParticles(){
     }
     return count;
   }
+  // A sparse horizontal stroke leaves most of the old shell empty. If
+  // even a faint orb remains behind the dream, the outside band catches it.
+  function transformation(){
+    copy.width=copy.height=280;
+    const body={id:null,from:origin,to:origin,kind:'idle',seed:.71,priorSeed:.71,
+      flight:1,morph:1,form:0,oldForm:0,score:{},opacity:1,emphasis:0,silent:false,
+      elapsed:6,time:5,pulseTime:9};
+    const dream={seed:.32,t:.45,now:1,entry:{micro:true,draw(p){p.line(-.9,0,.9,0,2);}}};
+    function frame(strength){
+      body.dream=strength?{...dream,strength}:null;
+      engine.draw([body],'ice',9);
+      ctx.clearRect(0,0,280,280);
+      ctx.drawImage(canvas,0,0,280,280);
+      return ctx.getImageData(0,0,280,280).data;
+    }
+    const outside=pixels=>pixels.some((a,i)=>i%4===3&&a>1&&Math.abs(Math.floor(i/1120)-112)>4);
+    const before=frame(0);
+    if(!outside(before)||!outside(frame(.47)))throw Error('No departure from resting shell');
+    for(const micro of [true,false]){
+      dream.entry.micro=micro;
+      const story=frame(1);
+      if(!story.some(Boolean))throw Error('Missing dream stroke');
+      if(outside(story))throw Error('Resting particles behind the dream');
+    }
+    if(!outside(frame(.52)))throw Error('No particles returning');
+    const after=frame(0);
+    if(before.some((v,i)=>v!==after[i]))throw Error('Resting shell changed at a fixed phase');
+    return true;
+  }
   try{
     engine.resize(280,280,1);
-    return {engine:canvas.dataset.engine,main:sample(null),child:sample('helper'),retargets:retargets()};
+    return {engine:canvas.dataset.engine,main:sample(null),child:sample('helper'),retargets:retargets(),transformation:transformation()};
   } finally {engine.destroy();}
 };

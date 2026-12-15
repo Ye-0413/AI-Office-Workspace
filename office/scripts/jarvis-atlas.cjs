@@ -116,7 +116,7 @@ select{max-width:47%;padding:0 8px;font-size:13px;cursor:pointer}
       <div class="stage"><canvas id="field" aria-hidden="true"></canvas></div>
       <div class="details"><p id="category"></p><h2 id="title"></h2><p id="caption"></p></div>
       <div class="controls">
-        <div class="timeline"><input type="range" value="0" min="0" max="16000" id="seek" aria-label="动画进度"><span id="duration"></span></div>
+        <div class="timeline"><input type="range" value="0" min="0" max="27000" id="seek" aria-label="动画进度"><span id="duration"></span></div>
         <div class="toolbar">
           <div class="actions">
             <button type="button" id="prev" aria-label="上一梦" title="上一梦"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M19 5 8 12l11 7Z"/></svg></button>
@@ -152,7 +152,7 @@ function atlas() {
   const mark = $('mark').getContext('2d');
   const list = $('list');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const lengthOf = entry => entry.micro ? 8 : ['fireworks','clock'].includes(entry.id) ? 12 : 16;
+  const lengthOf = entry => entry.micro ? 14 : ['fireworks','clock'].includes(entry.id) ? 12 : 27;
   let duration = Number($('seek').max);
   let current = all[0], matches = all, shuffle = false, deck = [];
   let playing = !motion.matches, position = motion.matches ? .51 : .3;

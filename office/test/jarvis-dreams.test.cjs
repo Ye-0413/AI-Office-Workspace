@@ -32,7 +32,7 @@ test('every story is individually named, drawable and animated, including all 10
         hash=Math.imul(hash^Math.round(x*137+y*301+z*53+alpha*71+tone*96),16777619);
       });
       entry.draw(p,t,entry.v,.436,Date.UTC(2026,11,16,3,58,Math.floor(16*t)));
-      assert.ok(count>10&&count<(entry.micro?220:8500),entry.id+' '+count);
+      assert.ok(count>10&&count<=(entry.micro?900:8500),entry.id+' '+count);
       frames.add(hash);
     }
     assert.ok(frames.size>1,entry.id);
@@ -60,33 +60,68 @@ test('an interrupted dream gives way to work and leaves a new breathing interval
   const time=Date.UTC(2026,11,16,2,4,0);
   const frame=(s,idle=true)=>theatre.frame(s,time+s*1000,idle);
   assert.equal(frame(0),null);
-  assert.equal(frame(19.9),null);
-  const first=frame(20);
+  assert.equal(frame(23.9),null);
+  const first=frame(24);
   assert.equal(first.strength,0);
   assert.ok(first.entry.micro);
-  assert.equal(first.duration,8);
-  theatre.observe(time+22000,[]);
-  assert.equal(frame(24).t,.5);
-  assert.equal(frame(24.1,false),null);
-  assert.equal(frame(25),null);
-  assert.equal(frame(44.9),null);
-  assert.notEqual(frame(45).entry.id,first.entry.id);
-  assert.equal(frame(53),null);
-  assert.equal(frame(90.9),null);
-  assert.ok(frame(91).entry.micro);
-  assert.equal(frame(99),null);
-  assert.equal(frame(137).entry.id,'whale');
+  assert.equal(first.duration,13.5);
+  theatre.observe(time+26000,[]);
+  assert.equal(frame(30.75).t,.5);
+  assert.equal(frame(31,false),null);
+  assert.equal(frame(32),null);
+  assert.equal(frame(55.9),null);
+  assert.notEqual(frame(56).entry.id,first.entry.id);
+  assert.equal(frame(69.5),null);
+  assert.equal(frame(130.9),null);
+  assert.ok(frame(131).entry.micro);
+  assert.equal(frame(144.5),null);
+  assert.equal(frame(206).entry.id,'whale');
+});
+test('the whole orb gathers and returns symmetrically while each story runs at a continuous pace',()=>{
+  const theatre=dreams.theatre(()=>.5);
+  const start=Date.UTC(2026,11,16,2,4);
+  const frame=s=>theatre.frame(s,start+s*1000,true);
+  assert.equal(frame(0),null);
+  for(const at of [24,99,174,249]){
+    const {entry,seed,duration}=frame(at),fade=entry.micro?2.75:3.75;
+    assert.equal(entry.micro,at!==249);
+    assert.equal(duration,entry.micro?13.5:27);
+    let previous=0;
+    for(let i=0;i<=duration*60;i++){
+      const f=frame(at+i/60);
+      if(i===duration*60){assert.equal(f,null);break;}
+      assert.equal(f.entry.id,entry.id);
+      assert.equal(f.seed,seed);
+      assert.ok(Math.abs(f.t-i/(duration*60))<1e-10);
+      assert.ok(Math.abs(f.strength-previous)<.012);
+      if(i===1||i===duration*60-1)assert.ok(f.strength<.000003);
+      if(i===fade*30||i===duration*60-fade*30)assert.equal(f.strength,.5);
+      if(i>=fade*60&&i<=duration*60-fade*60)assert.equal(f.strength,1);
+      previous=f.strength;
+    }
+  }
 });
 test('over twelve idle hours the orb breathes for about 80% of the time with occasional small and large dreams',()=>{
   const theatre=dreams.theatre(sequence(42));
   const start=Date.UTC(2026,11,16,1,2),n=12*3600*5;
-  let breathing=0,micro=0,deep=0,cues=0;
+  let breathing=0,micro=0,deep=0,cues=0,previous,end=0;
   for(let i=0;i<n;i++){
     const f=theatre.frame(i/5,start+i*200,true);
+    if(previous&&previous.entry.id!==f?.entry.id){
+      // The last frame must be within one sample of the natural ending,
+      // including the transition from the pre-hour clock into fireworks.
+      assert.ok((1-previous.t)*previous.duration<=.200001,previous.entry.id);
+      end=i/5;
+    }
+    if(f&&!previous&&!['clock','fireworks'].includes(f.entry.id)){
+      const gap=i/5-end;
+      assert.ok(end?gap>=50&&gap<=73.2:gap>=20&&gap<=28.2);
+    }
+    previous=f;
     if(!f)breathing++;
-    else if(f.entry.micro){micro++;assert.ok(f.duration>=7&&f.duration<=9);}
+    else if(f.entry.micro){micro++;assert.ok(f.duration>=12&&f.duration<=15);}
     else if(['clock','fireworks'].includes(f.entry.id))cues++;
-    else {deep++;assert.ok(f.duration>=16&&f.duration<=18);}
+    else {deep++;assert.ok(f.duration>=25&&f.duration<=29);}
   }
   assert.ok(Math.abs(breathing/n-.8)<.02);
   assert.ok(Math.abs(micro/n-.15)<.015);
@@ -99,7 +134,7 @@ test('actual activity duration biases the first deep dream and clears at midnigh
     const theatre=dreams.theatre(random);
     for(let i=0;i<6;i++)theatre.observe(workAt+2000*i,mains);
     theatre.observe(start,[]);
-    for(let s=0;s<230;s++){
+    for(let s=0;s<310;s++){
       const f=theatre.frame(s,start+s*1000,true);
       if(f&&!f.entry.micro)return f.entry.key;
     }
@@ -124,7 +159,7 @@ test('daytime echo keeps at most five distinct consecutive tones and discards id
     theatre.observe(start+i*1000,[{kind,id:'session',title:'sensitive',children:i===5?[{kind:'run'}]:[]}]);
   }
   theatre.observe(start+8000,[]);
-  for(let s=8;s<1200;s++){
+  for(let s=8;s<2200;s++){
     const f=theatre.frame(s,start+s*1000,true);
     if(f?.entry.id==='reverie-1-0'){
       assert.deepEqual(f.echo,[1,3,2,4,3]);
@@ -132,6 +167,26 @@ test('daytime echo keeps at most five distinct consecutive tones and discards id
     }
   }
   assert.fail('echo was not drawn');
+});
+test('a pending long story waits for clock signals and the following quiet interval without losing its place',()=>{
+  const hour=Date.UTC(2026,11,15,16);
+  for(const cue of [hour-16*1000,hour+15*60000]){
+    const theatre=dreams.theatre(()=>.5);
+    const frame=s=>theatre.frame(s,cue+(s-270)*1000,true);
+    assert.equal(frame(0),null);
+    for(const at of [24,99,174]){
+      assert.ok(frame(at).entry.micro);
+      assert.equal(frame(at+13.5),null);
+    }
+    // Only 21 seconds remain when a 27-second scene would have started.
+    assert.equal(frame(249),null);
+    assert.equal(frame(269.9),null);
+    assert.equal(frame(270).entry.id,'clock');
+    const end=cue<hour?298:282;
+    if(cue<hour)assert.equal(frame(286).entry.id,'fireworks');
+    assert.equal(frame(end),null);
+    assert.equal(frame(end+61.5).entry.id,'whale');
+  }
 });
 test('clock and fireworks use Hong Kong wall time, skip busy periods and never replay a missed hour',()=>{
   const h=Date.UTC(2026,11,15,16);
@@ -155,4 +210,32 @@ test('clock and fireworks use Hong Kong wall time, skip busy periods and never r
   assert.equal(frame(7191),null);
   assert.equal(frame(7200,false),null);
   assert.equal(frame(7200.2),null);
+});
+
+test('a single moving mesh gathers surplus points and can branch into a denser dream',()=>{
+  const {create,stride}=require('../renderer/jarvis-dream-morph.js');
+  const stream=create(),home=Float32Array.from({length:40},(_,i)=>i/40);
+  let targets=4;
+  const entry={micro:true,draw({dot}){
+    for(let i=0;i<targets;i++)dot(.5*Math.sin(i),.5*Math.cos(i),.1,2,i%2?.4:1);
+  }};
+  const sample=(strength,clock)=>stream.pack({entry,seed:.7,t:.5,strength},home,800,320,clock);
+  const sparse=sample(.5,0);
+  assert.equal(sparse.count,10);
+  assert.equal(sparse.targets,4);
+  for(let i=0;i<10;i++){
+    const k=i*stride;
+    assert.deepEqual(sparse.points.slice(k,k+4),home.slice(i*4,i*4+4));
+    assert.equal(sparse.points[k+11],1);
+    assert.equal(sparse.points[k+7]>0,i<4);
+  }
+  assert.equal(sample(1,.02).count,4);
+  targets=6200;
+  const dense=sample(.98,.04);
+  assert.equal(dense.count,6200);
+  assert.ok(dense.points.every(Number.isFinite));
+  for(let i=0;i<dense.count;i++)assert.equal(dense.points[i*stride+11],+(i<10));
+  targets=0;
+  const dark=sample(1,.06);
+  assert.equal(dark.points[7],0);
 });

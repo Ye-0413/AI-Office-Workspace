@@ -21,7 +21,7 @@
     const spark=root.OfficeJarvisSpark.create($('j-spark'));
     const theatre=root.OfficeDreams.theatre();
     const colors=root.OfficeJarvisColors.create();
-    let dreamCanvas, painter, dreaming=false, blocked=false, afterglow=null, urgent=false;
+    let blocked=false, afterglow=null, urgent=false;
     const listeners=new AbortController();
     const click=(element,handler)=>element.addEventListener('click',handler,{signal:listeners.signal});
     for (const [id,target] of Object.entries({language:'language-button',settings:'settings-button',usage:'usage-history-button',roster:'roster-button',connections:'connections-button'})) {
@@ -47,7 +47,7 @@
       if(!w||!h)return false;
       if(width!==w||height!==h||pixelRatio!==dpr){
         width=w;height=h;pixelRatio=dpr;
-        renderer.resize(w,h,dpr);painter?.resize(w,h,dpr);signature='';
+        renderer.resize(w,h,dpr);signature='';
       }
       return true;
     }
@@ -62,7 +62,7 @@
       if(!afterglow||quiet||afterglow.strength<.01||afterglow.t>=1){
         afterglow=null;return null;
       }
-      const fade=(urgent||afterglow.entry.micro) ? .3 : .86;
+      const fade=urgent ? .3 : 1.18;
       afterglow.remaining=clamp(afterglow.remaining-dt/fade);
       afterglow.t=clamp(afterglow.t+dt/afterglow.duration);
       if(!afterglow.remaining){afterglow=null;return null;}
@@ -90,24 +90,12 @@
       const rest=live.get(null),wall=Date.now();
       const dream=dreamFrame(wall,Boolean(rest)&&!quiet&&!blocked&&rest.flight===1,dt);
       if(dream){
-        if(!painter){
-          dreamCanvas=document.createElement('canvas');
-          dreamCanvas.className='j-dream';
-          dreamCanvas.setAttribute('aria-hidden','true');
-          painter=root.OfficeDreamPainter.create(dreamCanvas);
-          painter.resize(width,height,pixelRatio);
-          stage.append(dreamCanvas);
-        }
-        const {entry,t,seed,strength,echo}=dream;
-        if(stage.dataset.dream!==entry.id)stage.dataset.dream=entry.id;
-        const r=entry.micro?Math.min((width-32)/3,(height-56)*.409):Math.min(width/3.7,(height-54)/2.16);
-        painter.draw(entry,t,seed,palette,wall,width*.5,height*.5-28,r,strength,false,echo);
-        dreaming=true;
-      }else if(dreaming){
-        painter.clear();
-        delete stage.dataset.dream;
-        dreaming=false;
-      }
+        dream.now=wall;
+        if(stage.dataset.dream!==dream.entry.id)stage.dataset.dream=dream.entry.id;
+      }else if(stage.dataset.dream)delete stage.dataset.dream;
+      // One surface owns the journey, including an interruption by several
+      // arriving sessions. Other bodies split from it on their own clocks.
+      const dreamer=dream&&(rest||live.values().next().value);
       for(const body of [...live.values(),...departures]) {
         advanceWork(body,dt);
         if(body.sourceMotion)body.sourceMotion.elapsed+=dt;
@@ -125,9 +113,7 @@
         body.morph=quiet?1:clamp(body.morph+dt/1.44);
         const t=ease(body.flight);
         body.opacity=(body.leaving?1-t:body.newborn ? t : 1)*(body.kind==='stale' ? .5 : 1);
-        const underDream=dream&&(body===rest||body.wasResting);
-        body.micro=underDream&&dream.entry.micro?dream.strength:0;
-        if(underDream&&!dream.entry.micro&&!urgent)body.opacity*=1-.948*dream.strength;
+        body.dream=body===dreamer?dream:null;
         if(body.opacity>.001){
           bodies.push(body);
           // A quiet crossfade keeps the field legible even with dozens of
@@ -348,7 +334,7 @@
       cancelAnimationFrame(frame);observer.disconnect();renderer.destroy();renderer=null;
       panel.hidden=true;stage.replaceChildren();labels.clear();live.clear();
       theatre.frame(clock,Date.now(),false);
-      afterglow=dreamCanvas=painter=null;dreaming=false;delete stage.dataset.dream;
+      afterglow=null;delete stage.dataset.dream;
       signature='';width=height=0;last=frame=0;departures=[];items=[];sessions.clear();
     }
     return {update,suspend,identity,destroy(){suspend();listeners.abort();}};
