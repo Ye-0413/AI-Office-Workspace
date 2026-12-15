@@ -38,7 +38,7 @@
       cx=w*.5;cy=h*.5-28;
       r=Math.min(w/3.7,(h-54)/2.16);
       size=entry.micro?Math.max(3.15,Math.min(6,r*.021)):Math.max(2.52,Math.min(6.4,r*.0185));
-      opacity=entry.micro?1.08:.92;
+      opacity=entry.micro?1.08:entry.anthology?1.04:.92;
       phase=t*12+seed*2*Math.PI;
       n=0;
       entry.draw(pen,t,entry.v,seed,now,echo);

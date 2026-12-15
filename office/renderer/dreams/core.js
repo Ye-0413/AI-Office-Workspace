@@ -12,7 +12,7 @@
       const id=group.chapters.length===1&&chapter.dreams.length===1 ? group.key : [group.key,i,v].join('-');
       if(byId.has(id))throw Error('Duplicate particle scene '+id);
       const entry={id,key:group.key,group:group.name,chapter:chapter.name,title,description,
-        micro:!!group.micro,v,draw:chapter.draw};
+        en:chapter.en,anthology:!!group.anthology,micro:!!group.micro,v,draw:chapter.draw};
       byId.set(id,entry);
       entries.push(entry);
     }));
@@ -27,12 +27,17 @@
     'physics-1-0':2,'physics-5-0':2,'reverie-5-0':2
   };
   const cameos=new Set(['whale','bird','clock','fireworks']);
-  function shuffleDeck(random=Math.random,micro=false){
+  function shuffleDeck(random=Math.random,micro=false,anthology=false){
     let deck=[],recent=[];
     return (seconds=[0,0,0])=>{
-      if(!deck.length)deck=entries.filter(e=>e.micro===micro&&!cameos.has(e.id));
+      if(!deck.length)deck=entries.filter(e=>e.micro===micro&&e.anthology===anthology&&!cameos.has(e.id));
       const total=Math.max(8,seconds[0]+seconds[1]+seconds[2]);
-      const candidates=deck.filter(e=>!recent.includes(micro?e.id:e.key));
+      // Change voices regularly, but vary their order between sets of four.
+      let candidates=deck.filter(e=>!recent.includes(micro?e.id:e.key));
+      if(anthology&&!candidates.length){
+        candidates=deck.filter(e=>e.key!==recent.at(-1));
+        recent=[];
+      }
       const pool=candidates.length?candidates:deck;
       const weights=pool.map(e=>{
         const type=themes[micro?e.id:e.key];
@@ -43,7 +48,8 @@
       while(i<weights.length-1&&cursor>=weights[i])cursor-=weights[i++];
       const picked=pool[i];
       deck.splice(deck.indexOf(picked),1);
-      recent=[...recent.slice(-2),micro?picked.id:picked.key];
+      if(anthology)recent.push(picked.key);
+      else recent=[...recent.slice(-2),micro?picked.id:picked.key];
       return picked;
     };
   }
@@ -54,6 +60,8 @@
   const short={min:12,max:15,fade:2.5},long={min:25,max:29,fade:3.5};
   function theatre(random=Math.random){
     const pick=shuffleDeck(random),small=shuffleDeck(random,true);
+    const collection=entries.some(e=>e.anthology)?shuffleDeck(random,false,true):null;
+    let premiere=!!collection,interlude=false;
     let active=null,wakeAt=null,lastSignal=-1,remaining=2+Math.floor(random()*2);
     let featured=0,lastHero=-Infinity,deepCount=0;
     let day,observed=0,previous=-1,echo=[];
@@ -79,6 +87,11 @@
       previous=workers>1?2:['read','search'].includes(kind)?1:['code','build','test'].includes(kind)?0:-1;
     }
     function deep(clock){
+      if(collection){
+        const fromCollection=interlude;
+        interlude=!interlude;
+        if(fromCollection)return collection();
+      }
       // If there was work today, the very first deep dream can reflect it.
       if(deepCount++===0&&seconds.some(Boolean))return pick(seconds);
       if(featured<2||clock-lastHero>1840&&random()<.15){
@@ -117,10 +130,13 @@
       // Check the longest possible version before drawing any cards. Allow
       // a small quiet margin before a cue, including the pre-hour clock.
       const runway=(15-minute%15)*60-second-(minute%60>=45?16:0);
-      const timing=remaining?short:long;
+      // Introduce one of the forty authored dreams early. The first normal
+      // long scene still responds to work, followed by alternating decks.
+      const timing=!premiere&&remaining?short:long;
       if(!active&&clock>=wakeAt&&runway>timing.max+2){
-        const entry=remaining?small(seconds):deep(clock);
-        remaining=remaining?remaining-1:6+Math.floor(random()*2);
+        const entry=premiere?collection():remaining?small(seconds):deep(clock);
+        if(premiere)premiere=false;
+        else remaining=remaining?remaining-1:6+Math.floor(random()*2);
         const pace=random();
         play(entry,clock,timing.min+(timing.max-timing.min)*pace,timing.fade+.5*pace);
       }

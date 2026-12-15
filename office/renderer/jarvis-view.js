@@ -89,6 +89,17 @@
       const bodies=[];
       const rest=live.get(null),wall=Date.now();
       const dream=dreamFrame(wall,Boolean(rest)&&!quiet&&!blocked&&rest.flight===1,dt);
+      if(rest&&rest.caption){
+        const title=dream?.entry.anthology&&!blocked?dream.entry:null;
+        const amount=title?dream.strength:0;
+        const caption=amount>.5?(lang==='en'?title.en:title.title):rest.subtitle;
+        if(rest.caption.textContent!==caption){
+          changeText(rest.caption,caption);
+          rest.caption.parentNode.setAttribute('aria-label','Jarvis · '+caption);
+        }
+        const opacity=amount>0&&amount<1?String(Math.abs(2*amount-1)):'';
+        if(rest.caption.style.opacity!==opacity)rest.caption.style.opacity=opacity;
+      }
       if(dream){
         dream.now=wall;
         if(stage.dataset.dream!==dream.entry.id)stage.dataset.dream=dream.entry.id;
@@ -187,7 +198,10 @@
       labelNode.style.width=Math.min(slot.width,slot.r*2.32+72)+'px';
       const en=lang==='en', [name,state]=labelNode.children;
       if(item.id===null){
-        changeText(name,'Jarvis');changeText(state,children?(en?'Parent offline':'主会话未在场'):(en?'Waiting for a session':'等待会话'));
+        const body=live.get(null);
+        body.caption=state;
+        body.subtitle=children?(en?'Parent offline':'主会话未在场'):(en?'Waiting for a session':'等待会话');
+        changeText(name,'Jarvis');changeText(state,body.subtitle);
         labelNode.setAttribute('aria-label','Jarvis · '+state.textContent);
       }else{
         const session=sessions.get(item.id);

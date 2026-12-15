@@ -12,7 +12,9 @@
 
 Jarvis 待机时为冰蓝色。新会话按首次观察到的任务类型从 56 组配色中选色。同类任务并行时优先选视觉差异大的颜色。分身时新颜色沿粒子逐渐展开，结束时汇入仍在工作的形体，最后回到冰蓝。会话换工具不会换色，等待或错误只点亮少量提示色。颜色只保留在当前应用的内存中，覆盖活跃会话及最近离开的 512 个会话。
 
-光团约每 8.4 秒呼吸一次。待机时间约八成只保留呼吸。每次入梦，整个光团沿弧线展开，完全化为梦中的形象，演完再重新聚拢。浅梦全程 12 至 15 秒，入梦和归位各占约 2.5 至 3 秒。深梦全程 25 至 29 秒，两端各占约 3.5 至 4 秒。首次浅梦约在 20 至 28 秒后开始，此后两场梦之间通常有 50 至 73 秒的留白。两个独立的随机序列分别遍历 16 个浅梦和 1000 个深梦。每刻短暂显示时钟，整点前 16 秒预告，整点播放约 12 秒的无声烟花。工作中错过的报时不会补播。
+光团约每 8.4 秒呼吸一次。待机时间约八成只保留呼吸。每次入梦，整个光团沿弧线展开，完全化为梦中的形象，演完再重新聚拢。浅梦全程 12 至 15 秒，入梦和归位各占约 2.5 至 3 秒。深梦全程 25 至 29 秒，两端各占约 3.5 至 4 秒。首次入梦约在 20 至 28 秒后开始，此后两场梦之间通常有 50 至 73 秒的留白。16 个浅梦、1000 个主题深梦和 40 场 AI 的梦分别随机轮换。每刻短暂显示时钟，整点前 16 秒预告，整点播放约 12 秒的无声烟花。工作中错过的报时不会补播。
+
+四个 AI 各自的十场梦按原顺序收录为「文字与留白」「参数与直觉」「星图与旷野」「玻璃与回声」。启动后的首场普通梦境从这 40 场中选出，此后与主题深梦交替。每轮 40 场不重复，每四场各选一组。梦名随形象在待机文字的位置浮现。
 
 梦境调度只在内存中累计当天观察到的工作时长，按香港日期清零。持续编码更容易出现几何图案，阅读和检索会增加海洋、星空出现的机会，多会话协作偏向群鸟和动物。浅梦「白天的回声」用近期活动的色彩顺序演出。统计不包含会话标识或对话内容，退出后清空。真实工作或提醒出现时梦境让位，减少动态和低功耗模式下不播放梦境。
 
@@ -28,7 +30,7 @@ Roughly four fifths of idle time is reserved for the breathing sphere. The whole
 
 The centered gauges show remaining Codex, Cursor and Antigravity quota. The outer arc matches the percentage below it. Additional reported windows rotate every 15 seconds. Dots mean no report and an asterisk marks a stale report. Passive observation reads local Codex logs and available [CodexBar reports](https://github.com/steipete/CodexBar/blob/main/docs/widgets.md). An explicit check can use [Antigravity CLI](https://antigravity.google/docs/cli/commands/usage/) or [CodexBar CLI](https://github.com/steipete/CodexBar/blob/main/docs/cli.md) and may access the network.
 
-When idle, a sparse field breathes on an 8.4-second cycle. The whale, falcon and particle clock introduce a shuffled collection of 1,000 scenes in ten themes. Between encounters the field rests for 15 to 37 seconds. The clock returns on quarter hours and before the top of the hour. Silent fireworks mark the hour. Work and alerts take priority. Missed signals are skipped.
+The new anthology collects ten stories from each of four AIs. The first ordinary dream after launch comes from this collection. Later, the anthology alternates with the original long scenes. Each set of four anthology dreams includes one from each voice, with no repeats until all 40 have played. Separate decks hold the 16 short dreams and 1,000 themed scenes. Dream titles appear in the idle subtitle area. The clock returns on quarter hours and before the top of the hour. Silent fireworks mark the hour. Work and alerts take priority. Missed signals are skipped.
 
 Generate the standalone Chinese dream gallery with `node office/scripts/jarvis-atlas.cjs .release-reviews/jarvis/Jarvis-Dream-Atlas.html`. It uses the same geometry as the app and runs offline with no session data.
 
