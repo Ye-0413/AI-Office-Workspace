@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#060a1f">
+<title>JARVIS · 相处的痕迹</title>
+<style>
+:root{color-scheme:dark;--bg:#060a1f;--ice:#9de5ff;--rule:#92c8fa2b;--pad:clamp(20px,4.2vw,82px);font:15px/1.55 system-ui,"PingFang SC",sans-serif;background:var(--bg);color:#eff6ff}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body,h1,h2,p,figure{margin:0}
+body{min-height:100vh;min-height:100svh;display:grid;grid-template-rows:auto auto 1fr auto;overflow-x:hidden}
+header,header div,nav,button,footer,.ruler{display:flex;align-items:center}
+header{justify-content:space-between;height:clamp(62px,9vh,84px);padding-inline:var(--pad);border-bottom:1px solid var(--rule)}
+header strong{font-size:16px;font-weight:560;letter-spacing:.34em}
+h1{font-weight:450;font-size:15px;letter-spacing:.15em;color:#c8d6eb;margin-left:18px;padding-left:18px;border-left:1px solid var(--rule)}
+header small{font-size:13px;letter-spacing:.08em;color:#97acc9;margin-right:20px}
+button,input{color:inherit;font:inherit}
+button{cursor:pointer;background:transparent;border:none;justify-content:center;padding:0;letter-spacing:.06em;gap:8px;-webkit-tap-highlight-color:transparent}
+button:focus-visible,input:focus-visible {outline:2px solid var(--ice);outline-offset:3px}
+svg{width:17px;height:17px;fill:none;stroke:var(--ice);stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+#play,#again{color:#d6ecff;height:40px;font-size:13px}
+nav{justify-content:center;gap:clamp(25px,4vw,58px);padding-top:clamp(14px,4vh,62px)}
+nav button{height:41px;color:#9aafca;position:relative;font-size:15px}
+nav button[aria-pressed=true]{color:var(--ice)}
+nav button[aria-pressed=true]::after{content:"";position:absolute;bottom:0;height:2px;width:24px;background:var(--ice)}
+main{display:grid;grid-template-columns:repeat(3,1fr);padding:clamp(8px,2vh,24px) 2.5vw clamp(16px,3vh,60px);align-content:center;align-items:center}
+main.single{grid-template-columns:1fr}
+figure{text-align:center;position:relative;min-width:0}
+.field{position:relative;width:100%;height:clamp(220px,min(32vw,49vh),630px);background:radial-gradient(ellipse closest-side,#10234b 0%,#0b1434 60%,transparent 100%)}
+.single .field{height:clamp(220px,49vh,580px);background:radial-gradient(circle closest-side,#10234b 0%,#0b1434 60%,transparent 100%)}
+canvas{display:block;position:absolute;inset:0;width:100%;height:100%}
+h2{font-size:clamp(20px,1.8vw,32px);font-weight:460;letter-spacing:.07em;font-variant-numeric:tabular-nums}
+figcaption p{color:#a2b8d5;margin:7px auto 0;max-width:33em;padding-inline:8px;font-size:clamp(13px,1.12vw,18px);letter-spacing:.04em;text-wrap:balance}
+footer{border-top:1px solid var(--rule);margin:0 var(--pad);min-height:clamp(78px,13vh,133px);justify-content:center;color:#c6d7ed;font-size:clamp(13px,1.06vw,16px);text-align:center;text-wrap:pretty;letter-spacing:.04em}
+.ruler{gap:22px;width:min(100%,760px)}
+.ruler output{width:78px;text-align:right;font-variant-numeric:tabular-nums}
+#scrub{appearance:none;flex:1;min-width:40px;height:34px;cursor:pointer;background:linear-gradient(to right,var(--ice) var(--position),var(--rule) var(--position)) left center / 100% 2px no-repeat}
+#scrub::-webkit-slider-thumb{appearance:none;background:#d4f6ff;width:11px;height:11px;border-radius:50%;box-shadow:0 0 12px #b3e6ff66}
+#scrub::-moz-range-thumb{background:#d4f6ff;width:11px;height:11px;border-radius:50%;border:none}
+@media(max-height:580px) and (min-width:681px){
+  header{height:50px}nav{padding-top:6px}nav button{font-size:14px;height:36px}main{padding-block:4px 12px}.field{height:47vh}.single .field{height:46vh}
+  footer{min-height:57px}h2{font-size:18px}figcaption p{margin-top:4px;font-size:12px}
+}
+@media(max-width:680px){
+  header{height:55px}header strong{font-size:13px;letter-spacing:.23em}h1{font-size:13px;margin-left:10px;padding-left:10px;letter-spacing:.04em}
+  header small{font-size:11px;margin-right:12px}#play span{display:none}nav{padding-top:6px}nav button{font-size:14px;height:39px}
+  main{grid-template-columns:1fr;padding:10px 12px;align-content:space-evenly;gap:6px}
+  main:not(.single) figure{display:grid;grid-template-columns:50% 50%;align-items:center;text-align:left}
+  .field{height:min(47vw,26svh)}figcaption p{font-size:13px;padding:0;margin-top:4px}
+  main:not(.single) figcaption{padding:0 10px 0 14px}h2{font-size:18px}
+  .single .field{height:min(94vw,50svh)}.single figcaption{padding-inline:14px}.single h2{font-size:23px}
+  footer{font-size:13px;min-height:78px;padding-block:14px}.ruler{gap:10px}.ruler output{width:68px}
+}
+@media(max-width:355px){header small{font-size:10px}header strong{font-size:11px}:root{--pad:12px}}
+</style>
+</head>
+<body>
+<header>
+  <div><strong>JARVIS</strong><h1>相处的痕迹</h1></div>
+  <div><small>模拟记录</small><button id="play" aria-label="暂停"><svg viewBox="0 0 20 20"><path/></svg><span></span></button></div>
+</header>
+<nav aria-label="对照方式">
+  <button aria-pressed="true">时间</button><button aria-pressed="false">习惯</button><button aria-pressed="false">回望</button>
+</nav>
+<main></main>
+<footer>
+  <p id="note"></p>
+  <div hidden class="ruler">
+    <button id="again"><svg viewBox="0 0 20 20"><path d="M3 3v5h5M3.45 7.5A7 7 0 1 1 3.5 13"/></svg>回放</button>
+    <input id="scrub" type="range" min="1" max="730" value="730" aria-label="累计活跃日">
+    <output for="scrub"></output>
+  </div>
+</footer>
+<!-- This study only loads the rendering code. All work histories are synthetic. -->
+<script src="../lib/jarvis-motion.js"></script>
+<script src="../lib/jarvis-colors.js"></script>
+<script src="../renderer/dreams/painter.js"></script>
+<script src="../renderer/jarvis-dream-morph.js"></script>
+<script src="../renderer/jarvis-particles.js"></script>
+<script>
+'use strict';
+const {PI,sin,cos,exp,abs,min,max,pow}=Math, tau=2*PI;
+const motion=matchMedia('(prefers-reduced-motion: reduce)');
+const main=document.querySelector('main'), tabs=[...document.querySelectorAll('nav button')];
+const play=document.getElementById('play'), scrub=document.getElementById('scrub');
+const smooth=x=>x<=0?0:x>=1?1:x*x*x*(10+x*(6*x-15));
+const noise=Float32Array.from({length:1156},(_,i)=>{
+  const x=sin(i*11.937+1.25)*2518.2;
+  return x-Math.floor(x);
+});
+// One vote per active day. Helper time can overlap with either task family.
+// Preserve the early character while letting recent habits change the motion.
+function exampleHistory(code,read,helper,limit=180){
+  const days=[{code:0,read:0,helper:0,recent:0}];
+  const recent=[];
+  for(let n=1;n<=limit;n++){
+    const prev=days[n-1];
+    // After day 180 the example changes pace twice, gradually.
+    const research=smooth((n-180)/114);
+    const building=smooth((n-416)/168);
+    const c=code+.06*sin(n*.11)+.02*cos(n*.31)-.31*research+.56*building;
+    const r=code+read-c;
+    const h=(helper-.19*research+.52*building)*(1+.16*sin(.19*n));
+    recent.push([c,r,h]);
+    if(recent.length>28)recent.shift();
+    const mean=k=>recent.reduce((sum,day)=>sum+day[k],0)/recent.length;
+    days.push({code:prev.code+(c-prev.code)/n,read:prev.read+(r-prev.read)/n,
+      helper:prev.helper+(h-prev.helper)/n,recent:mean(2),drift:mean(1),focus:mean(0)});
+  }
+  return days;
+}
+const together=exampleHistory(.49,.39,.32,730);
+const habits=[exampleHistory(.85,.08,.025),exampleHistory(.11,.79,.04),exampleHistory(.41,.42,.76)];
+function signature(days,n){
+  const a=days[Math.floor(n)],b=days[Math.ceil(n)];
+  const value=key=>a[key]+(b[key]-a[key])*(n%1);
+  const original=days[Math.min(30,Math.floor(n))];
+  return {seam:1-exp(-(n-1)/9),depth:1-exp(-(n-1)/99),
+    focus:n<=30?value('code'):.53*original.code+.47*value('code'),drift:.38*value('read')+.62*value('drift'),
+    twin:.57*value('helper')+.43*value('recent'),recent:value('recent'),order:value('focus')};
+}
+// Each of the 17 parallels has 68 points. Twist the spherical surface in
+// three dimensions, without adding particles, badges, or another glow layer.
+function surface(p,t){
+  const {seam,depth,focus,drift,twin,recent,order}=this.profile;
+  const breath=cos(t*tau/8.4);
+  const radius=this.scale*(.889+.026*breath);
+  const roll=-.53+seam*(1.04*focus-.69*drift)-.79*depth*twin+.07*sin(.14*t);
+  const moment=(t+1.2)%50.4;
+  const pairing=depth*min(1,.05+2.06*twin);
+  const pitch=.29+.11*sin(.12*t+.25)+.13*seam+.24*drift*depth;
+  const cp=cos(pitch),sp=sin(pitch);
+  const bend=.075+depth*(.043+.31*drift+.15*twin-.065*order);
+  for(let j=0;j<17;j++){
+    // Neighbouring rows interleave along a shared path. Their light follows
+    // the front face, so the back of the arc never obscures the surface.
+    const lead=j===8||j===9, second=j===5||j===6;
+    const d=lead?0:Math.min(abs(j-8),abs(j-9));
+    const trail=lead?seam:second?pairing:0;
+    const row=j+trail*((lead?8.5:5.5)-j);
+    const phase=t-(second?1.25*recent*depth:0);
+    const turn=smooth((moment-3-(lead?0:2.72+.12*d))/1.25)*(1-smooth((moment-15)/13));
+    const tilt=roll+.158*turn*seam;
+    const ca=cos(tilt),sa=sin(tilt);
+    const lat=Math.asin((row-8)/8.87);
+    for(let i=0;i<68;i++){
+      const speck=noise[j*68+i];
+      const a=tau*(i+.5*(j%2)+.095*speck*(1-trail))/68+t*.112+.23*sin(2*lat+.145*t);
+      const wave=bend*sin(2*a-.17*t+1.32)+.032*cos(3*a-2*lat-.13*t);
+      const v=lat+cos(lat)*wave;
+      const x=cos(v)*cos(a),y=sin(v),z=cos(v)*sin(a);
+      const Y=y*cp-z*sp,Z=y*sp+z*cp;
+      const X=x*ca-Y*sa,H=x*sa+Y*ca;
+      const light=pow(.5+.5*cos(2*a+2.7*lat-.32*t),4);
+      const glint=pow(.5+.5*cos(a-1.3-.79*sin(phase*.45)),10);
+      const front=smooth((Z+.56)/1.26);
+      const rim=pow(1-abs(Z),4);
+      const shadow=depth*exp(-((j-7)**2)*.05)*(1-trail);
+      const r=radius*(1+.024*sin(3*a+lat*3-.19*t)+.02*trail-.028*shadow);
+      const tint=lead ? .65+.35*seam:second ? .56+.44*pairing:1;
+      const luminosity=(.24+.63*front+.11*light+.24*rim)*(.87+.23*speck)*(1-.49*shadow)*tint;
+      const brightness=luminosity+trail*(.12+.49*front+.55*glint);
+      const size=this.weight*(.89+.13*light+.09*rim+trail*(.28+.24*glint));
+      p.dot(r*X,r*H,Z,lead?0:second?2:j%5===2?0:1,brightness,size);
+    }
+  }
+}
+let mode=0,playing=!motion.matches,time=0,last=null,frame=0,rewind=null;
+const versions=[
+  ['第 1 天','球面上流动着细微的波纹。'],
+  ['第 30 天','两圈粒子逐渐靠拢，留下一条银线。'],
+  ['第 180 天','银线弯成弧，身后多了一道回声。']
+];
+const traits=[
+  ['常写代码','纬线排得更齐，转向时一圈跟着一圈。'],
+  ['常阅读和检索','光沿着弯曲的纹路，绕到球的背面。'],
+  ['常有协作','两道弧线相隔半拍，相互跟随。']
+];
+const scenes=versions.map((_,index)=>{
+  const figure=document.createElement('figure');
+  figure.innerHTML='<div class="field"></div><figcaption><h2></h2><p></p></figcaption>';
+  main.append(figure);
+  const field=figure.querySelector('.field'),title=figure.querySelector('h2'),text=figure.querySelector('p');
+  const engine=OfficeJarvisParticles.create(field,()=>render());
+  const canvas=field.querySelector('canvas');
+  const origin={x:0,y:0,r:108},entry={draw(p){surface.call(this,p,body.elapsed)}};
+  const body={id:null,kind:'idle',seed:.71,priorSeed:.71,from:origin,to:origin,
+    flight:1,morph:1,form:0,oldForm:0,score:{},opacity:1,emphasis:0,elapsed:0,time:.71,
+    dream:{entry,centered:true,t:0,seed:.71,strength:1}};
+  let w=0,h=0,dpr=0;
+  function resize(){
+    const width=field.clientWidth,height=field.clientHeight;
+    if(!width||!height)return;
+    // Fractional grid tracks can soften the middle column on 1x screens.
+    const rect=field.getBoundingClientRect();
+    const snap=x=>Math.round(x*devicePixelRatio)/devicePixelRatio-x;
+    canvas.style.transform='translate('+snap(rect.left)+'px,'+snap(rect.top)+'px)';
+    if(w===width&&h===height&&dpr===devicePixelRatio)return;
+    w=width;h=height;dpr=devicePixelRatio;
+    engine.resize(w,h,dpr);
+    origin.x=w/2;origin.y=h/2;
+    origin.r=min(w,h)*.419;
+    entry.scale=origin.r/min(w/3.5,h/2.12);
+    entry.weight=min(1.55,max(1,origin.r/108));
+  }
+  function refresh(){
+    figure.hidden=mode===2&&index!==1;
+    const [name,line]=mode===2?['回望','']:(mode===0?versions:traits)[index];
+    title.textContent=name;text.textContent=line;
+    entry.profile=mode===1?signature(habits[index],180):signature(together,[1,30,180][index]);
+  }
+  function paint(){
+    if(figure.hidden||!w)return;
+    body.elapsed=time;body.time=.71+.48*time;
+    body.dream.t=time/37;
+    engine.draw([body],'ice',time);
+  }
+  return {entry,paint,refresh,resize,text};
+});
+// One trip into the past takes exactly two of the normal 8.4s breaths.
+function dayAt(elapsed){
+  const past=smooth(elapsed/4.2)*(1-smooth((elapsed-5.1)/11.7));
+  return 1+729*(1-past)**2;
+}
+function scrubTo(day){
+  const n=Math.round(day);
+  scenes[1].entry.profile=signature(together,day);
+
+  const label='第 '+n+' 天';
+  const output=document.querySelector('output');
+  if(output.textContent!==label){
+    scrub.value=n;
+    scrub.style.setProperty('--position',((n-1)/729*100)+'%');
+    output.textContent=label;
+    scrub.setAttribute('aria-valuetext',label);
+  }
+  const words=rewind!==null?'用两次呼吸，回到第一天，再慢慢长回今天。':n===1?'第一天，只有最初的呼吸。':n<=30?'最早的两圈粒子，逐渐合成一条银线。':
+    n<=180?'共同工作久了，一道青色的弧光开始跟随。':
+    n<=450?'这一段更常阅读和检索，银线起伏得更深。':
+    '后来经常协作，两道弧光一前一后转向。';
+  const caption=scenes[1].text;
+  if(caption.textContent!==words)caption.textContent=words;
+}
+function setMode(next){
+  mode=next;
+  rewind=mode===2&&playing?time:null;
+  main.classList.toggle('single',mode===2);
+  document.querySelector('.ruler').hidden=mode!==2;
+  const note=document.getElementById('note');
+  note.hidden=mode===2;
+  note.textContent=mode===0?'只数一起工作过的日子。三个时刻，同样的 1,156 颗粒子。':'同样是 180 个活跃日，三种习惯留下了不同的纹路。';
+  tabs.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(i===mode)));
+  for(const scene of scenes)scene.refresh();
+  if(mode===2)scrubTo(730);
+  resize();
+}
+function render(){
+  if(mode===2&&rewind!==null){
+    const here=time-rewind;
+    if(here>=16.8)rewind=null;
+    scrubTo(dayAt(here));
+  }
+  for(const scene of scenes)scene.paint();
+}
+function resize(){for(const scene of scenes)scene.resize();render()}
+function tick(now){
+  frame=requestAnimationFrame(tick);
+  if(last!==null&&now-last<1000/60-1.6)return;
+  if(last!==null)time+=min(.08,(now-last)/1000);
+  last=now;render();
+}
+function sync(){
+  cancelAnimationFrame(frame);last=null;
+  const action=playing?'暂停':'播放';
+  play.setAttribute('aria-label',action);
+  play.querySelector('span').textContent=action;
+  play.querySelector('path').setAttribute('d',playing?'M6.5 4v12m7-12v12':'M6 3l10 7-10 7Z');
+  if(playing&&!document.hidden)frame=requestAnimationFrame(tick);
+}
+tabs.forEach((tab,i)=>tab.onclick=()=>setMode(i));
+play.onclick=()=>{playing=!playing;sync()};
+scrub.oninput=()=>{rewind=null;scrubTo(Number(scrub.value));render()};
+document.getElementById('again').onclick=()=>{rewind=time;playing=true;sync()};
+motion.addEventListener('change',()=>{playing=!motion.matches;sync()});
+document.addEventListener('visibilitychange',sync);
+window.addEventListener('resize',resize);
+new ResizeObserver(resize).observe(main);
+setMode(0);sync();
+</script>
+</body>
+</html>
