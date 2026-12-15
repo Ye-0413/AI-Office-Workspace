@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#060a1f">
+<title>JARVIS · 静息形态</title>
+<style>
+:root{color-scheme:dark;background:#060a1f;color:#e8f4ff;font:15px/1.45 system-ui,"PingFang SC",sans-serif;--dim:#9eafcc;--ice:#91dcfc;--line:#a7cfff23;--gutter:clamp(18px,4vw,66px)}
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+body{min-height:100vh;min-height:100svh;display:grid;grid-template-rows:auto 1fr}
+header,nav,header>div,.heading{display:flex;align-items:center}
+header{justify-content:space-between;padding:0 var(--gutter);height:clamp(64px,9vh,90px);border-bottom:1px solid var(--line)}
+header>div{gap:20px}
+header strong{font-size:16px;font-weight:580;letter-spacing:.36em}
+h1{padding-left:19px;border-left:1px solid #96b6ee4f;font-weight:430;letter-spacing:.16em;font-size:15px;color:#b8c7df}
+nav{gap:22px}
+button{font:inherit;cursor:pointer;background:transparent;border:0;color:inherit;margin:0;padding:0;letter-spacing:.07em;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:2px solid var(--ice);outline-offset:-2px}
+button[hidden]{display:none}
+nav button{display:flex;align-items:center;gap:8px;height:42px;color:#bbd0e7;font-size:13px}
+svg{width:17px;height:17px;fill:none;stroke:var(--ice);stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));background:var(--line);gap:1px}
+main.solo{grid-template:1fr / 1fr}
+.scene{position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;background:radial-gradient(ellipse 56% 63% at 50% 41%,#0c1b3c 0%,#080f29 60%,#060a1f 100%);overflow:hidden;min-height:240px;padding-block:9px 22px}
+.field{position:relative;width:100%;min-height:160px;flex:1 1 0;pointer-events:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.heading{justify-content:center;gap:13px}
+.no{font:500 13px/1.1 ui-monospace,"SF Mono",monospace;color:var(--ice);letter-spacing:.08em}
+.name{font-size:clamp(17px,1.4vw,23px);letter-spacing:.14em;font-weight:470}
+.note{color:var(--dim);letter-spacing:.045em;font-size:clamp(12px,.95vw,15px);line-height:1.6;margin:6px 15px 0;text-wrap:balance}
+.solo .scene{padding-bottom:7vh}
+.solo .name{font-size:clamp(22px,1.9vw,32px)}
+.solo .note{max-width:33em;font-size:clamp(14px,1.2vw,18px);margin-top:12px}
+@media(max-height:620px) and (min-width:650px){
+  header{height:48px}.scene{min-height:193px;padding-block:2px 12px}.field{min-height:116px}
+  .name{font-size:16px}.note{margin-top:3px}.no{font-size:12px}
+}
+@media(max-width:649px){
+  header{height:58px}header>div{gap:11px}header strong{font-size:13px;letter-spacing:.25em}h1{font-size:13px;padding-left:11px;letter-spacing:.07em}
+  nav{gap:12px}nav button{font-size:12px;gap:4px}
+  main{grid-template-columns:1fr;grid-template-rows:repeat(4,clamp(290px,42svh,410px))}
+  .scene{padding-block:5px 22px}.note{font-size:13px}.solo .scene{padding-bottom:16svh}
+}
+@media(max-width:430px){nav span{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div><strong>JARVIS</strong><h1>静息形态</h1></div>
+  <nav>
+    <button id="all" hidden aria-label="对照全部形态"><svg viewBox="0 0 20 20"><path d="M2 2h6v6H2zM12 2h6v6h-6zM2 12h6v6H2zM12 12h6v6h-6z"/></svg><span>对照</span></button>
+    <button id="restart" aria-label="重看转向"><svg viewBox="0 0 20 20"><path d="M3 3v5h5M3.45 7.5A7 7 0 1 1 3.5 13"/></svg><span>重看</span></button>
+    <button id="pause"><svg viewBox="0 0 20 20"><path/></svg><span></span></button>
+  </nav>
+</header>
+<main></main>
+<!-- Only renderer modules are used here. No account, metrics or session connection. -->
+<script src="../lib/jarvis-motion.js"></script>
+<script src="../lib/jarvis-colors.js"></script>
+<script src="../renderer/dreams/painter.js"></script>
+<script src="../renderer/jarvis-dream-morph.js"></script>
+<script src="../renderer/jarvis-particles.js"></script>
+<script>
+'use strict';
+const {sin,cos,exp,PI,sqrt,abs,min,max,pow}=Math;
+const tau=PI*2;
+function smooth(x){return x<=0?0:x>=1?1:x*x*x*(10+x*(6*x-15))}
+function windowed(x,a,b,c,d){return smooth((x-a)/(b-a))*smooth((d-x)/(d-c))}
+const grains=Float32Array.from({length:1156},(_,i)=>{
+  const v=sin(i*11.937+1.25)*2518.2;
+  return v-Math.floor(v);
+});
+// The studio uses the 800 x 450 sampling budget in every proposed form.
+// Each dot keeps its material coordinate. Only the viewpoint and the fabric move.
+const breath=t=>cos(t*tau/8.4);
+
+// One parallel considers a new axis first. After a pause, the neighbours
+// agree in sequence. The next breath continues on the new axis.
+function reconsider(p,t){
+  const part=Math.floor(t/50.4), age=t-50.4*part;
+  const axis=n=>-.43+(n%2===0?-1:1)*(.157+.058*sin(2.4*n-.61));
+  const old=axis(part), turn=axis(part+1)-old;
+  const pitch=.31+.135*sin(.147*t+.24), cp=cos(pitch),sp=sin(pitch);
+  const leading=part%2===0?9:5;
+  const rad=this.scale*(.88+.027*breath(t));
+  for(let row=0;row<17;row++){
+    const d=abs(row-leading);
+    const start=d===0?4.2:7.1+.12*(d-1);
+    const change=smooth((age-start)/(d===0?1.02:1.47));
+    const angle=old+turn*change+.062*sin(.102*t);
+    const ca=cos(angle),sa=sin(angle);
+    const lat=Math.asin((row-8)/8.84), r=cos(lat);
+    const thought=windowed(age,3.5,5.2,7.05,9.45);
+    const catchUp=windowed(age,5.1+.12*d,7.17+.12*d,7.6+.12*d,9.92+.12*d);
+    const focus=windowed(age,2.45,4.32,8.55,11.34)*exp(-d*d);
+    const flare=change*(1-smooth((age-7.1)/1.47));
+    for(let col=0;col<68;col++){
+      const u=(col+(row%2)*.5)*tau/68+.128*t+.21*sin(3*lat+.14*t);
+      const w=.071*sin(2*u+.17*t+3.2*lat)*r;
+      const h=sin(lat+w),rr=cos(lat+w);
+      const x=rr*cos(u),y=h*cp-rr*sin(u)*sp,z=h*sp+rr*sin(u)*cp;
+      const glint=pow(.5+.5*cos(2.3*lat+u*2-.36*t),4);
+      // Light skims the small crossing between the tilted parallel and
+      // its neighbours. The far edge settles half a beat after the near one.
+      const guide=d===0?1:0;
+      const glancing=exp(-10*(.93-x)**2-5*(z-.29)**2);
+      const rim=pow(1-abs(z),4);
+      const caustic=glancing*(thought*flare*guide+catchUp*exp(-d*d*.032));
+      const glow=exp(-d*d*.128)*thought;
+      const dim=1-.32*glow*(1-guide);
+      const light=(.22+.62*smooth((z+.66)/1.55)+.15*glint+.22*rim+.08*focus)*dim;
+      const radius=rad*(1+.022*sin(u*3+lat*4-.19*t)+.02*focus-.033*glow*(1-guide));
+      const size=.9+.12*glint+.18*rim+.36*focus+.42*caustic;
+      p.dot(radius*(x*ca-y*sa),radius*(y*ca+x*sa),z,
+        row%4===1?0:1,(light+.58*focus+.89*caustic)*(.82+.24*grains[row*68+col]),size);
+    }
+  }
+}
+
+// A lens with an eccentric bore. Grazing light catches its two rims at
+// slightly different times. Keep a continuous dark passage through the centre.
+function eclipse(p,t){
+  const shift=.48+.34*sin(.099*t-.98);
+  const rad=this.scale*(.894+.026*breath(t));
+  const tilt=-.72+.25*sin(.087*t+.4),ct=cos(tilt),st=sin(tilt);
+  const bore=.58+.042*cos(.227*t),off=.282+.031*sin(.224*t);
+  const look=t%42, focus=windowed(look,3.86,4.63,8.46,11.77);
+  const delay=windowed(look,4.09,5.33,9.1,12.6);
+  const glimmer=3.93+.48*sin(t*.128)+.64*focus;
+  for(let j=0;j<13;j++){
+    const s=j/12, n=j===12?88:89,inner=1-s;
+    const r=bore+(1-bore)*s;
+    for(let i=0;i<n;i++){
+      const u=tau*(i+.48*(j%2))/n+t*(.058+.037*inner)+.18*sin(4*s+t*.184);
+      const c=cos(u),a=sin(u);
+      const flank=(1-c)*.5, arch=sin(s*PI);
+      const ridge=.12*arch*sin(u+shift*2);
+      const x=r*c+off*inner+ridge*flank;
+      const y=r*a*(.975-.14*arch*flank)+.046*sin(2*u-shift)*arch;
+      const z=.46*arch*(1-.56*c)+.21*sin(u+shift);
+      const rim=j===0||j===12;
+      const glint=pow(.5+.5*cos(u-glimmer+.59*inner*(focus-delay)),20);
+      const ray=pow(.5+.5*cos(2*u+1.55*s-2*shift),6);
+      const base=rim ? .59 : .095+.43*flank+.08*arch;
+      const light=base+(.38*ray+.41*glint)*(rim?1:flank);
+      const weight=rim?1.14:.86+.16*flank+.10*ray;
+      p.dot(rad*(ct*x-st*y),rad*(st*x+ct*y),z,
+        rim?0:j===10||j===3?2:1,light*(.84+.22*grains[89*j+i]),weight+.28*glint);
+    }
+  }
+}
+
+// Two oppositely curved sheets. The cut follows a single diagonal and
+// only opens near the high point of an occasional breath.
+function prism(p,t){
+  const peak=windowed(t%42,6.86,8.4,8.62,10.56);
+  const rad=this.scale*(.945+.023*breath(t)), tilt=-.39+.13*sin(.105*t);
+  const ct=cos(tilt),st=sin(tilt);
+  for(const side of [-1,1]){
+    // One ruled face per half, 8 x 64 points and a brighter 66-point lip.
+    // The two ends stay open even when both sheets are viewed edge-on.
+    for(let j=0;j<9;j++){
+      const v=j/8, count=j===0?66:64;
+      for(let i=0;i<count;i++){
+        const u=i/(count-1),a=2*u-1;
+        const warp=sin(PI*u), breathWave=sin(.265*t+3.15*u);
+        const twist=1.13*a+.26*sin(.178*t+.65*side);
+        const fold=.19+.55*warp+.075*breathWave;
+        const x=1.13*a+.28*(v-.5)-.175+v*.11*cos(twist);
+        const y=.062+.085*peak+.105*warp+.14*sin(PI*a+.19*t)*warp
+          +.048*a+v*fold*cos(twist*.96);
+        const z=(v-.5)*sin(twist)+.32*sin(3.8*u-t*.088)*warp;
+        const flare=exp(-43*(u-.53-.28*sin(.224*t+side))**2);
+        const ray=pow(.5+.5*cos(4.6*u-2.7*v-t*.28+side*.39),4);
+        const light=(.29+.33*ray+.21*(1-v)+.29*flare)*(j===0?1.26:1);
+        const taper=.54+.46*smooth(min(u,1-u)*6);
+        p.dot(side*rad*(ct*x-st*y),side*rad*(st*x+ct*y),side*z,
+          j===0||j===8?0:j===1?2:1,light*taper*(.91+.17*grains[i*9+j]),
+          .92+.18*ray+.13*flare+(j===0 ? .26 : 0));
+      }
+    }
+  }
+}
+const studies=[
+  ['呼吸球','现在的 Jarvis，光沿着纬线缓缓流动。','中央光团以 8.4 秒为一次呼吸。细小的涟漪沿表面缓缓移动。',null],
+  ['改变主意','一圈先转向，停两秒，其他纬线才跟上。','呼气末，一条纬线先试着转向，交叠处透出一道微光。两秒后，其余纬线才跟上。下一次呼吸记住了这个方向。',reconsider],
+  ['偏心月蚀','中间留一片夜色，内外两道光先后停驻。','外缘跟随呼吸起伏，内缘的光稍晚一步抵达。在这短暂的时间差里，注意力似乎移到了某处。',eclipse],
+  ['错位棱镜','两片薄翼缓缓错开，光沿着切面掠过。','两片粒子薄翼沿同一条斜线错开。吸气到顶时，缝隙悄悄变宽，光沿切面掠过，两翼再慢慢合拢。',prism]
+];
+const grid=document.querySelector('main');
+const motion=matchMedia('(prefers-reduced-motion: reduce)');
+const pause=document.getElementById('pause'),all=document.getElementById('all');
+let solo=-1, time=motion.matches?5.4:2.1, playing=!motion.matches, frame=0, last=0;
+const panels=studies.map(([name,note,detail,draw],i)=>{
+  const scene=document.createElement('button');
+  scene.className='scene';
+  scene.innerHTML='<span class="field"></span><span class="heading"><span class="no"></span><span class="name"></span></span><span class="note"></span>';
+  scene.querySelector('.no').textContent=['00','01','02','03'][i];
+  scene.querySelector('.name').textContent=name;
+  const caption=scene.querySelector('.note');
+  caption.textContent=note;
+  scene.setAttribute('aria-label','单独查看'+name);
+  grid.append(scene);
+  const field=scene.querySelector('.field');
+  const engine=OfficeJarvisParticles.create(field,()=>render());
+  const origin={x:0,y:0,r:108};
+  const body={id:null,kind:'idle',seed:.71,priorSeed:.71,from:origin,to:origin,flight:1,
+    morph:1,form:0,oldForm:0,score:{},opacity:1,emphasis:0,elapsed:0,time:.71};
+  // Reuse the production material and its 3D sample buffer, independently
+  // of the theatre. All three proposals draw their own 1,156 points.
+  // Keep the light field slow while the geometry clock runs in seconds.
+  const entry={draw(p){draw.call(this,p,body.elapsed)}};
+  if(draw)body.dream={entry,centered:true,t:0,seed:.71,strength:1};
+  let width=0,height=0,scale=1;
+  function size(){
+    const w=field.clientWidth,h=field.clientHeight;
+    if(!w||!h)return;
+    if(w===width&&h===height&&scale===devicePixelRatio)return;
+    width=w;height=h;scale=devicePixelRatio;
+    engine.resize(w,h,scale);
+    origin.x=w/2;origin.y=h/2;
+    const extent=min(h*.409,w*.247);
+    origin.r=extent;
+    entry.scale=extent/min(w/3.5,h/2.12);
+  }
+  function paint(t){
+    if(!width||!height||scene.hidden)return;
+    body.elapsed=t;body.time=.71+.48*t;
+    if(draw)body.dream.t=t/37;
+    engine.draw([body],'ice',t);
+  }
+  scene.onclick=()=>choose(solo===i?-1:i);
+  return {name,scene,note,detail,caption,paint,size};
+});
+function choose(index){
+  const previous=solo;
+  solo=index;all.hidden=index<0;
+  grid.classList.toggle('solo',index>=0);
+  panels.forEach(({name,scene,note,detail,caption},i)=>{
+    scene.hidden=index>=0&&index!==i;
+    scene.setAttribute('aria-label',i===index?'回到对照':'单独查看'+name);
+    caption.textContent=i===index?detail:note;
+  });
+  if(index<0&&previous>=0)panels[previous].scene.focus({preventScroll:true});
+  resize();
+  if(index>=0)scrollTo(0,0);
+  else if(previous>=0)panels[previous].scene.scrollIntoView({block:'nearest'});
+}
+function render(){for(const p of panels)p.paint(time)}
+function resize(){for(const p of panels)p.size();render()}
+function tick(now){
+  frame=requestAnimationFrame(tick);
+  if(now-last<1000/60-1.5)return;
+  if(last)time+=min(.08,(now-last)*.001);
+  last=now;render();
+}
+function sync(){
+  cancelAnimationFrame(frame);
+  last=0;
+  pause.querySelector('path').setAttribute('d',playing?'M6.5 4v12m7-12v12':'M6 3l10 7-10 7Z');
+  pause.querySelector('span').textContent=playing?'暂停':'播放';
+  pause.setAttribute('aria-label',playing?'暂停':'播放');
+  if(playing&&!document.hidden)frame=requestAnimationFrame(tick);
+}
+all.onclick=()=>choose(-1);
+document.getElementById('restart').onclick=()=>{
+  time=2.1;playing=true;render();sync();
+};
+pause.onclick=()=>{playing=!playing;sync()};
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape')choose(-1);
+  if(solo>=0&&['ArrowLeft','ArrowRight'].includes(event.key)){
+    choose((solo+(event.key==='ArrowRight'?1:3))%4);
+    panels[solo].scene.focus();
+  }
+});
+motion.addEventListener('change',()=>{playing=!motion.matches;sync()});
+document.addEventListener('visibilitychange',sync);
+window.addEventListener('resize',resize);
+new ResizeObserver(resize).observe(grid);
+resize();sync();
+</script>
+</body>
+</html>
