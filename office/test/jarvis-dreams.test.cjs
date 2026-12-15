@@ -258,3 +258,16 @@ test('four voices alternate with a distinct story from each in every set of four
     }
   }
 });
+
+test('each anthology scene keeps its particle count through both transfers and the performance',()=>{
+  for(const entry of dreams.list().filter(e=>e.anthology)){
+    let n=0;
+    const p=pen(()=>n++);
+    const count=t=>{n=0;entry.draw(p,t,entry.v,.47,0);return n;};
+    const start=count(0);
+    assert.ok(start>0,entry.id);
+    for(let frame=1;frame<=60;frame++){
+      assert.equal(count(frame/60),start,entry.id+' at frame '+frame);
+    }
+  }
+});

@@ -14,11 +14,15 @@
     const k=Math.max(0,Math.min(1,(x-a)/(b-a)));
     return k*k*(3-2*k);
   }
-  function stroke(p,path,tone,alpha,size=1.12,z=0){
+  // Stretching a segment must not renumber the particles in later strokes.
+  // Dim compressed segments to keep the light per unit length steady.
+  function stroke(p,path,tone,alpha,size=1.12,z=0,counts){
     for(let i=2;i<path.length;i+=2){
       const x=path[i-2],y=path[i-1],dx=path[i]-x,dy=path[i+1]-y;
-      const n=Math.max(1,Math.round(hypot(dx,dy)*38));
-      for(let j=0;j<n;j++)p.dot(x+dx*j/n,y+dy*j/n,z,tone,alpha,size);
+      const density=hypot(dx,dy)*38;
+      const n=counts?counts[i/2-1]:Math.max(1,Math.round(density));
+      const light=counts?alpha*Math.min(1,density/n):alpha;
+      for(let j=0;j<n;j++)p.dot(x+dx*j/n,y+dy*j/n,z,tone,light,size);
     }
   }
   function ring(p,x,y,w,h,tone,alpha,n,z=0,size=1.12){
@@ -44,7 +48,7 @@
     }
     for(const side of [-1,1]){
       stroke(p,[.36*side,-.88,.36*side,.86],1,.57);
-      stroke(p,[.087*side,-.9,.087*side,y-.3],0,.66);
+      stroke(p,[.087*side,-.9,.087*side,y-.3],0,.66,1.12,0,[28]);
       for(let i=0;i<16;i++){
         const u=fract(i/16+t*.87+.1*descent);
         const x=.39*side,h=mix(-.85,.85,u);
@@ -59,7 +63,7 @@
     const gap=.135*(sin(PI*ease(.29,.39,t))+sin(PI*ease(.57,.68,t)));
     for(const side of [-1,1]){
       const x=gap*side;
-      stroke(p,[x,y+.26,x,y-.25,.25*side,y-.25,.25*side,y+.26,x,y+.26],1,.65);
+      stroke(p,[x,y+.26,x,y-.25,.25*side,y-.25,.25*side,y+.26,x,y+.26],1,.65,1.12,0,[19,10,19,10]);
     }
     stroke(p,[-.096,y-.063,0,y+.039,.096,y-.063],4,.95,1.6,.22);
     for(let j=0;j<3;j++)p.dot((j-1)*.083,y-.155,0,4,.24+.76*ease(j+.09,j+.6,descent),1.75);
@@ -129,17 +133,17 @@
     function local(a,b){
       return [x+a*cos(turn)-b*sin(turn),y+a*sin(turn)+b*cos(turn)];
     }
-    function cat(path,tone=0,alpha=.93){
+    function cat(path,tone=0,alpha=.93,counts){
       const shape=[];
       for(let j=0;j<path.length;j+=2)shape.push(...local(path[j],path[j+1]));
-      stroke(p,shape,tone,alpha,1.31);
+      stroke(p,shape,tone,alpha,1.31,0,counts);
     }
     cat([.077,-.116,.054,-.307,.182,-.238,.304,-.241,.411,-.301,.393,-.111,.44,-.038,.343,.026,.192,.04,.115,-.015,.077,-.116]);
     cat([.089,-.073,-.089,-.13,-.242,-.106,-.316,-.017,-.263,.11,-.056,.127,.128,.075,.18,.02],2);
     for(const s of [-1,1]){
       const dx=s*.067;
-      cat([-.236+dx,.092,-.26+dx-.071*flight,.196-.11*flight,-.174+dx-.194*flight,.218-.13*flight],2);
-      cat([.094+dx,.089,.096+dx+.077*flight,.213-.126*flight,.187+dx+.086*flight,.217-.167*flight],0);
+      cat([-.236+dx,.092,-.26+dx-.071*flight,.196-.11*flight,-.174+dx-.194*flight,.218-.13*flight],2,.93,[4,3]);
+      cat([.094+dx,.089,.096+dx+.077*flight,.213-.126*flight,.187+dx+.086*flight,.217-.167*flight],0,.93,[5,4]);
     }
     for(let i=0;i<31;i++){
       const u=i/30;
@@ -164,12 +168,12 @@
     const sway=.038*sin(5*t+seed),left=-1.06+sway,right=1.06+sway;
     stroke(p,[left,-.666,right,-.666,right,.434,left,.434,left,-.666],1,.69);
     for(const side of [-1,1]){
-      stroke(p,[1.47*side,-.885,1.06*side+sway,-.666],3,.68);
-      stroke(p,[1.47*side,.835,1.06*side+sway,.434],3,.68);
+      stroke(p,[1.47*side,-.885,1.06*side+sway,-.666],3,.68,1.12,0,[18]);
+      stroke(p,[1.47*side,.835,1.06*side+sway,.434],3,.68,1.12,0,[22]);
     }
     for(let i=0;i<7;i++){
       const x=(i-3)*.32;
-      stroke(p,[x+sway,.434,x*1.43,.844],1,.29);
+      stroke(p,[x+sway,.434,x*1.43,.844],1,.29,1.12,0,[Math.round(hypot(.43*x,.41)*38)]);
     }
     for(let i=1;i<=3;i++){
       const u=i/3;
@@ -212,8 +216,8 @@
       const a=angle+j*PI/3,b=a+PI/3;
       const u=.54*cos(a),w=.54*cos(b),y=.174*sin(a),h=.174*sin(b);
       const glow=(1-vanish)*(.62+.36*sin(a));
-      stroke(p,[0,-.71,u,y,0,.71],j%2===0?2:1,glow,1.16,.11*sin(a));
-      stroke(p,[u,y,w,h],0,glow,1.18,.16*sin(a));
+      stroke(p,[0,-.71,u,y,0,.71],j%2===0?2:1,glow,1.16,.11*sin(a),[31,31]);
+      stroke(p,[u,y,w,h],0,glow,1.18,.16*sin(a),[15]);
       p.dot(u,y,0,0,glow,1.89);
       for(let i=0;i<18;i++){
         const f=i/17;
@@ -302,12 +306,14 @@
       const tilt=-.16+.05*sin(t*7+j)+.089*j;
       const width=.044+.217*open;
       function sheet(path,tone,alpha){
-        const shape=[];
+        const shape=[],counts=[];
         for(let i=0;i<path.length;i+=2){
           const u=path[i]*width,w=path[i+1]*.294;
           shape.push(x+u*cos(tilt)-w*sin(tilt),y+u*sin(tilt)+w*cos(tilt));
+          // Keep the samples of the fully open page as it turns edge-on.
+          if(i)counts.push(Math.max(1,Math.round(38*hypot(.261*(path[i]-path[i-2]),w-.294*path[i-1]))));
         }
-        stroke(p,shape,tone,alpha,1.13,.16);
+        stroke(p,shape,tone,alpha,1.13,.16,counts);
       }
       sheet([-1,-1,1,-1,1,1,-1,1,-1,-1],0,.99);
       if(j===2){
@@ -395,7 +401,7 @@
     // Articulated reading lamp, with the light ellipse tracking its shade.
     const aim=.062*sin(wind);
     const x=-.516+aim,y=-.452+.015*cos(wind);
-    stroke(p,[-.96,.244,-1.096,-.142,x-.085,y],1,look,1.29);
+    stroke(p,[-.96,.244,-1.096,-.142,x-.085,y],1,look,1.29,0,[16,22]);
     ring(p,-.96,.239,.158,.039,1,look,31);
     ring(p,-1.096,-.142,.046,.046,0,look,11);
     stroke(p,[x-.23,y+.166,x-.087,y-.062,x+.087,y-.062,x+.23,y+.166],4,look,1.33);
@@ -447,12 +453,18 @@
     }
     for(const side of [-1,1]){
       const x=1.41-.283*hold+.154*release,delta=.124*(1-hold);
-      const hand=(a,b,c,d,e,f,g,h,tone,light)=>p.curve(side*a,b+delta,side*c,d+delta,side*e,f+delta,side*g,h+delta,tone,light*(.48+.52*hold));
-      hand(x,.73,x-.44,.69,.416,.839,.156,.621,1,.77);
+      function hand(a,b,c,d,e,f,g,h,tone,light,n){
+        if(!n)return p.curve(side*a,b+delta,side*c,d+delta,side*e,f+delta,side*g,h+delta,tone,light*(.48+.52*hold));
+        for(let i=0;i<n;i++){
+          const u=i/n,v=1-u,A=v*v*v,B=3*v*v*u,C=3*v*u*u,D=u*u*u;
+          p.dot(side*(A*a+B*c+C*e+D*g),A*b+B*d+C*f+D*h+delta,0,tone,light*(.48+.52*hold));
+        }
+      }
+      hand(x,.73,x-.44,.69,.416,.839,.156,.621,1,.77,80);
       hand(.156,.621,-.038,.467,.092,.442,.27,.489,0,.97);
       hand(.27,.489,.42,.493,.53,.391,.652,.341,0,.97);
       hand(.652,.341,.441,.123,.593,.08,.712,.206,2,.89);
-      hand(.712,.206,.87,.364,x-.232,.397,x,.412,0,.84);
+      hand(.712,.206,.87,.364,x-.232,.397,x,.412,0,.84,43);
       for(let i=0;i<3;i++)hand(.176+i*.074,.637,.326,.68-i*.046,.482,.633-i*.038,.605,.597-i*.041,1,.58);
     }
     const settle=sin(PI*ease(.47,.98,t));

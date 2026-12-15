@@ -58,6 +58,12 @@
   // Both kinds now use the entire orb. Reserve enough time to gather and
   // disperse the silhouette even in the shortest version of a story.
   const short={min:12,max:15,fade:2.5},long={min:25,max:29,fade:3.5};
+  // Quintic easing makes velocity and acceleration zero at both ends.
+  // The animation itself keeps advancing throughout either transfer.
+  function strengthAt(age,duration,fade){
+    const s=Math.max(0,Math.min(1,age/fade,(duration-age)/fade));
+    return s*s*s*(10+s*(6*s-15));
+  }
   function theatre(random=Math.random){
     const pick=shuffleDeck(random),small=shuffleDeck(random,true);
     const collection=entries.some(e=>e.anthology)?shuffleDeck(random,false,true):null;
@@ -143,13 +149,10 @@
       if(!active)return null;
       const {entry,seed,duration,fade,echo:tones}=active;
       const age=(active.wall?now/1000:clock)-active.start;
-      // Quintic easing makes velocity and acceleration zero at both ends.
-      // Keep the actual animation clock linear throughout either transfer.
-      const s=Math.min(1,age/fade,(duration-age)/fade);
-      const strength=s*s*s*(10+s*(6*s-15));
+      const strength=strengthAt(age,duration,fade);
       return {entry,t:age/duration,seed,duration,strength,echo:tones};
     }
     return {frame,observe};
   }
-  return Object.freeze({add,list:()=>entries.slice(),get:id=>byId.get(id),shuffleDeck,theatre});
+  return Object.freeze({add,list:()=>entries.slice(),get:id=>byId.get(id),shuffleDeck,theatre,strengthAt});
 });

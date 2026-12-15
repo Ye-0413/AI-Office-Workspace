@@ -35,8 +35,9 @@
     let trails=new Float32Array(8192);
     function pack(dream,home,w,h,clock){
       const {entry,t,seed,now,echo,strength}=dream;
-      cx=w*.5;cy=h*.5-28;
-      r=Math.min(w/3.7,(h-54)/2.16);
+      // The standalone gallery has its captions outside the viewport.
+      cx=w*.5;cy=dream.centered?h*.5:h*.5-28;
+      r=dream.centered?Math.min(w/3.5,h/2.12):Math.min(w/3.7,(h-54)/2.16);
       size=entry.micro?Math.max(3.15,Math.min(6,r*.021)):Math.max(2.52,Math.min(6.4,r*.0185));
       opacity=entry.micro?1.08:entry.anthology?1.04:.92;
       phase=t*12+seed*2*Math.PI;

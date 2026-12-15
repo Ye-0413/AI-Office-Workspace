@@ -1,16 +1,20 @@
 'use strict';
 // Build a portable gallery from the exact production drawing modules.
-// Run from the repository root with node office/scripts/jarvis-atlas.cjs <output.html>.
+// Run from the repository root with node office/scripts/jarvis-atlas.cjs <output.html> [--anthology].
 const fs = require('node:fs');
 const path = require('node:path');
 
 const sourceDir = path.resolve(__dirname, '../renderer/dreams');
 const output = process.argv[2];
 if (!output || !/\.html?$/i.test(output)) throw new Error('Supply an output HTML filename');
-const subjects = fs.readdirSync(sourceDir)
+const anthology = process.argv.includes('--anthology');
+const heading = anthology ? '四十场梦' : '梦境图鉴';
+const subjects = anthology ? ['letters.js','threshold.js','lattice.js','glass.js'] : fs.readdirSync(sourceDir)
   .filter(file => file.endsWith('.js') && file !== 'core.js' && file !== 'painter.js').sort();
 const inline = js => '<script>\n' + js.replace(/<\/script/gi, '<\\/script') + '\n</script>';
-const modules = ['core.js', ...subjects, 'painter.js'].map(file => inline(fs.readFileSync(path.join(sourceDir, file), 'utf8')));
+const modules = ['core.js', ...subjects, 'painter.js', '../../lib/jarvis-motion.js',
+  '../../lib/jarvis-colors.js', '../jarvis-dream-morph.js', '../jarvis-particles.js']
+  .map(file => inline(fs.readFileSync(path.join(sourceDir, file), 'utf8')));
 
 const page = `<!doctype html>
 <html lang="zh-Hans">
@@ -19,7 +23,7 @@ const page = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#070c1d">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Jarvis 梦境图鉴</title>
+<title>Jarvis · ${heading}</title>
 <style>
 :root{color-scheme:dark;--bg:#060b1b;--line:#9badcd27;--ink:#eef5ff;--muted:#a3b4d1;--dim:#8499be;--aqua:#89e8ff;--gutter:clamp(24px,3.4vw,72px);font:15px/1.5 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',system-ui,sans-serif}
 *{box-sizing:border-box}
@@ -43,7 +47,7 @@ header p::before{content:'';background:var(--aqua);width:5px;height:5px;border-r
 main{min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(310px,29vw,450px)}
 .viewer{display:grid;grid-template-rows:minmax(0,1fr) auto auto;min-width:0;min-height:0;background:radial-gradient(ellipse 75% 61% at 50% 37%,#11295175,#0c193a51 57%,transparent 100%)}
 .stage{position:relative;min-height:0;margin:clamp(10px,2vh,24px) min(2vw,24px) 0}
-#field{width:100%;height:100%;display:block;position:absolute;inset:0}
+#field,#field canvas{width:100%;height:100%;display:block;position:absolute;inset:0}
 .details{padding:12px var(--gutter) 8px}
 #category{font-size:12px;letter-spacing:.14em;color:var(--aqua)}
 h2{font-size:clamp(26px,2.55vw,46px);font-weight:540;line-height:1.3;letter-spacing:.035em;margin:8px 0}
@@ -108,12 +112,12 @@ select{max-width:47%;padding:0 8px;font-size:13px;cursor:pointer}
 <body>
 <div class="shell">
   <header>
-    <div class="brand"><canvas id="mark" width="104" height="104" aria-hidden="true"></canvas><strong>JARVIS</strong><h1>梦境图鉴</h1></div>
+    <div class="brand"><canvas id="mark" width="104" height="104" aria-hidden="true"></canvas><strong>JARVIS</strong><h1>${heading}</h1></div>
     <p id="total"></p>
   </header>
   <main>
     <section class="viewer" aria-labelledby="title">
-      <div class="stage"><canvas id="field" aria-hidden="true"></canvas></div>
+      <div class="stage"><div id="field" aria-hidden="true"></div></div>
       <div class="details"><p id="category"></p><h2 id="title"></h2><p id="caption"></p></div>
       <div class="controls">
         <div class="timeline"><input type="range" value="0" min="0" max="27000" id="seek" aria-label="动画进度"><span id="duration"></span></div>
@@ -148,16 +152,19 @@ function atlas() {
   const rank = id => special.includes(id) ? special.indexOf(id) : special.length;
   const all = [...window.OfficeDreams.list()].sort((a,b) => rank(a.id)-rank(b.id));
   if (!all.length) throw Error('No Jarvis dreams found');
-  const painter = window.OfficeDreamPainter.create($('field'));
+  const engine = window.OfficeJarvisParticles.create($('field'),draw);
+  const origin = {x:0,y:0,r:1};
+  const body = {id:null,from:origin,to:origin,kind:'idle',seed:.71,priorSeed:.71,
+    flight:1,morph:1,form:0,oldForm:0,score:{},opacity:1,emphasis:0,elapsed:0,time:.71};
   const mark = $('mark').getContext('2d');
   const list = $('list');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const lengthOf = entry => entry.micro ? 14 : ['fireworks','clock'].includes(entry.id) ? 12 : 27;
   let duration = Number($('seek').max);
   let current = all[0], matches = all, shuffle = false, deck = [];
-  let playing = !motion.matches, position = motion.matches ? .51 : .3;
+  let playing = !motion.matches, position = motion.matches ? .51 : 0;
   let width = 1, height = 1, frame = 0, lastFrame = 0, previous = 0;
-  const idFor = i => String(i+1).padStart(4,'0');
+  const idFor = i => String(i+1).padStart(String(all.length).length,'0');
   const rows = new Map();
   const indexes = new Map();
   const titles = new Map();
@@ -185,12 +192,12 @@ function atlas() {
     fragment.append(row);
     rows.set(entry,row);
     indexes.set(entry,idFor(i));
-    titles.set(entry,[entry.title,entry.chapter,entry.group,entry.description,entry.id,idFor(i)].join(' ').toLowerCase());
+    titles.set(entry,[entry.title,entry.en,entry.chapter,entry.group,entry.description,entry.id,idFor(i)].join(' ').toLowerCase());
     groups.add(entry.group);
   });
   list.append(fragment);
   for (const group of groups) $('group').add(new Option(group,group));
-  $('total').textContent = '共 ' + all.length.toLocaleString('zh-CN') + ' 场梦';
+  $('total').textContent = groups.size + ' 组 · ' + all.length.toLocaleString('zh-CN') + ' 场';
 
   function drawMark(t) {
     mark.clearRect(0,0,104,104);
@@ -208,15 +215,22 @@ function atlas() {
   }
   let time = 0, fading=null;
   function draw(){
-    const now=Date.now(),r=Math.min(width/3.6,height/2.1);
-    const s=fading?Math.min(1,(time-fading.start)/1.45):1;
-    const blend=s*s*(3-2*s);
+    let entry=current,t=position,mix=1;
     if(fading){
-      const t=Math.min(1,fading.at+(time-fading.start)/lengthOf(fading.entry));
-      painter.draw(fading.entry,t,.362,'ice',now,width/2,height/2,r,1-blend);
-      if(s===1)fading=null;
+      const elapsed=time-fading.start;
+      entry=fading.entry;
+      t=Math.min(1,fading.at+elapsed/lengthOf(entry));
+      const k=Math.min(1,elapsed/.6);
+      mix=1-k*k*(3-2*k);
+      if(k===1)fading=null;
     }
-    painter.draw(current,position,.362,'ice',now,width/2,height/2,r,blend,!!fading);
+    const secondsInScene=lengthOf(entry);
+    const fade=entry.micro?2.8:secondsInScene===12?1.512:3.75;
+    const strength=mix*window.OfficeDreams.strengthAt(t*secondsInScene,secondsInScene,fade);
+    body.elapsed=time;
+    body.time=.71+time*.48;
+    body.dream={entry,t,strength,seed:.362,now:Date.now(),centered:true};
+    engine.draw([body],'ice',time);
     drawMark(time);
     const ms=Math.round(position*duration);
     $('seek').value=ms;
@@ -231,7 +245,10 @@ function atlas() {
     width=$('field').clientWidth;
     height=$('field').clientHeight;
     if (!width || !height) return;
-    painter.resize(width,height,Math.min(2,window.devicePixelRatio||1));
+    origin.x=width/2;
+    origin.y=height/2;
+    origin.r=Math.max(1,Math.min(width*.33,height*.425));
+    engine.resize(width,height,Math.min(2,window.devicePixelRatio||1));
     draw();
   }
   function reveal(){
@@ -242,7 +259,8 @@ function atlas() {
       list.scrollTop=top-(list.clientHeight-row.offsetHeight)/2;
   }
   function choose(entry,progress=playing?0:.51){
-    fading=playing&&!motion.matches&&position!==progress?{entry:current,at:position,start:time}:null;
+    if(!fading&&playing&&!motion.matches&&position>0&&position<1&&position!==progress)
+      fading={entry:current,at:position,start:time};
     rows.get(current).removeAttribute('aria-current');
     current=entry;
     $('seek').max=duration=lengthOf(entry)*1000;
@@ -290,8 +308,8 @@ function atlas() {
     const elapsed=previous?Math.min(100,now-previous):0;
     previous=lastFrame=now;
     time+=elapsed/1000;
-    position+=elapsed/duration;
-    if(position>=(motion.matches?1:.91)){
+    if(!fading)position+=elapsed/duration;
+    if(position>=1){
       if(matches.length<2)choose(current,0);
       else if(shuffle)random();
       else step(1);
@@ -310,7 +328,7 @@ function atlas() {
   $('prev').onclick=()=>step(-1);
   $('next').onclick=()=>step(1);
   $('random').onclick=random;
-  $('play').onclick=()=>{playing=!playing;sync();};
+  $('play').onclick=()=>{playing=!playing;if(!playing&&fading){fading=null;draw();}sync();};
   $('seek').oninput=()=>{fading=null;position=Number($('seek').value)/duration;draw();};
   $('mode').onclick=()=>{
     shuffle=!shuffle;
@@ -330,7 +348,11 @@ function atlas() {
     else return;
     event.preventDefault();
   });
-  motion.addEventListener('change',()=>{playing=!motion.matches;sync();});
+  motion.addEventListener('change',()=>{
+    playing=!motion.matches;
+    if(!playing){fading=null;position=.51;draw();}
+    sync();
+  });
   document.addEventListener('visibilitychange',sync);
   window.addEventListener('resize',resize);
   new ResizeObserver(resize).observe($('field'));

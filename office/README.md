@@ -32,7 +32,7 @@ The centered gauges show remaining Codex, Cursor and Antigravity quota. The oute
 
 The new anthology collects ten stories from each of four AIs. The first ordinary dream after launch comes from this collection. Later, the anthology alternates with the original long scenes. Each set of four anthology dreams includes one from each voice, with no repeats until all 40 have played. Separate decks hold the 16 short dreams and 1,000 themed scenes. Dream titles appear in the idle subtitle area. The clock returns on quarter hours and before the top of the hour. Silent fireworks mark the hour. Work and alerts take priority. Missed signals are skipped.
 
-Generate the standalone Chinese dream gallery with `node office/scripts/jarvis-atlas.cjs .release-reviews/jarvis/Jarvis-Dream-Atlas.html`. It uses the same geometry as the app and runs offline with no session data.
+Generate the standalone Chinese dream gallery with `node office/scripts/jarvis-atlas.cjs .release-reviews/jarvis/Jarvis-Dream-Atlas.html`. For the four collections alone, run `node office/scripts/jarvis-atlas.cjs .release-reviews/jarvis/Jarvis-Forty-Dreams.html --anthology`. Both files use the app's renderer and run offline without session data.
 
 Run `npm --prefix office run test:jarvis` and `npm --prefix office run verify:jarvis` from the repository root for focused checks. The Electron fixture uses simulated sessions and quotas. It samples the GPU output every five seconds over a simulated half hour for a main form and a child path.
 
