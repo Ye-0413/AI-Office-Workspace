@@ -157,14 +157,19 @@
 .j-context,.j-right {gap:clamp(14px,1.8vw,32px)}
 .j-right {display:flex;align-items:center;justify-self:end}
 .j-meters,.j-disk {
-  --cpu:#57e1d5; --ram:#a59aff;
+  --cpu:#57e1d5; --gpu:#65b4ff; --ram:#a59aff;
   display:grid;gap:5px;color:var(--j-muted);white-space:nowrap;
   font:510 clamp(11px,1vw,14px)/1.1 -apple-system,BlinkMacSystemFont,sans-serif;
   font-variant-numeric:tabular-nums;letter-spacing:.035em;
 }
-.j-meters {padding-left:clamp(12px,1.6vw,26px);border-left:1px solid var(--j-line)}
+.j-meters {
+  padding-left:clamp(12px,1.6vw,26px);border-left:1px solid var(--j-line);
+  /* Fit three rows even on wide displays with the minimum 54px header. */
+  gap:clamp(2px,1vh - 2.5px,5px);font-size:clamp(11px,min(1vw,2.15vh),14px);
+}
 .j-meters>div,.j-disk>div {display:grid;align-items:center}
 .j-meters>div {grid-template-columns:2.42em auto 3.28em;gap:6px;--cell:var(--cpu)}
+#j-gpu {--cell:var(--gpu)}
 #j-memory {--cell:var(--ram)}
 .j-meters>div[data-level=high] {--tip:#ffce7e}
 .j-meters>div[data-level=critical] {--tip:#ff9969}
@@ -179,7 +184,7 @@
 }
 .j-meters i::before {
   /* Twelve cells with pixel-aligned gaps, including at 1x. Only the
-     final three can warm up, leaving CPU and memory easy to distinguish. */
+     final three can warm up, keeping the three gauges distinct. */
   content:"";position:absolute;inset:2px 1px 2px 3px;
   --lit:var(--fill,0%);
   background:linear-gradient(90deg,currentColor min(75%,var(--lit)),var(--tip,currentColor) 0 var(--lit),#b1c8fb2b 0);

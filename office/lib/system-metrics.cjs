@@ -30,6 +30,19 @@ function cpuUsage(prev, next) {
   return busy < 0 || idle < 0 ? null : percent(busy, busy + idle);
 }
 
+// IOAccelerator reports whole-device utilization directly. Tiler and
+// renderer counters overlap. If several GPUs report, show the busiest.
+function gpuUsage(output) {
+  let busiest = null;
+  for (const [, stats] of output.matchAll(/^\s*"PerformanceStatistics"\s*=\s*\{([^{}\n]*)\}\s*$/gm)) {
+    const value = /(?:^|,)\s*"Device Utilization %"\s*=\s*(\d{1,3}(?:\.\d+)?)\s*(?=,|$)/.exec(stats);
+    if (!value) continue;
+    const usage = Number(value[1]);
+    if (usage <= 100 && (busiest === null || usage > busiest)) busiest = usage;
+  }
+  return busiest;
+}
+
 // Physical footprint of non-purgeable anonymous memory, wired pages and
 // the compressor itself. File cache and uncompressed logical sizes do not
 // represent RAM occupied by apps. Apple Silicon may use 16 KiB pages.
@@ -85,13 +98,14 @@ function createSystemMetrics({platform = process.platform, now = Date.now,
     const prev = elapsed >= 750 && elapsed <= 8000 ? previous : null;
     let ticks = null;
     try { ticks = cpuTicks(cpus()); } catch { /* Other gauges are independent. */ }
-    const [memory, drives] = await Promise.all([
+    const [memory, drives, gpu] = await Promise.all([
       probe('/usr/bin/vm_stat', [], text => memoryUsage(text, totalmem())),
-      probe('/usr/sbin/ioreg', ['-r','-c','IOBlockStorageDriver','-w','0','-l','-d','1'], diskCounters)
+      probe('/usr/sbin/ioreg', ['-r','-c','IOBlockStorageDriver','-w','0','-l','-d','1'], diskCounters),
+      probe('/usr/sbin/ioreg', ['-r','-c','IOAccelerator','-w','0','-l','-d','1'], gpuUsage)
     ]);
     previous = {ticks, drives, observedAt};
     last = Object.freeze({
-      cpu: cpuUsage(prev?.ticks, ticks), memory,
+      cpu: cpuUsage(prev?.ticks, ticks), gpu, memory,
       read: bytesPerSecond(prev?.drives, drives, 'read', elapsed),
       write: bytesPerSecond(prev?.drives, drives, 'write', elapsed),
       observedAt

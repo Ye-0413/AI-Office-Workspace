@@ -65,7 +65,10 @@ app.whenReady().then(async()=>{
   const centered=async()=>{
     assert.equal(await run(`(()=>{
       const edge=selector=>document.querySelector(selector).getBoundingClientRect();
+      const top=edge('.j-header'),cpu=edge('#j-cpu'),gpu=edge('#j-gpu'),mem=edge('#j-memory');
       return edge('.j-context').left>=80&&edge('.j-meters').right+8<=edge('.j-wordmark').left
+        &&top.top+2<=cpu.top&&cpu.bottom<gpu.top&&gpu.bottom<mem.top&&mem.bottom+2<=top.bottom
+        &&Math.abs(gpu.top+gpu.bottom-top.top-top.bottom)<1
         &&edge('.j-wordmark').right+8<=edge('.j-disk').left&&edge('.j-controls').right<=innerWidth;
     })()`),true,'native controls, live values and centred wordmark fit at 800px');
     for(const selector of ['.j-wordmark','#j-quotas']){
@@ -137,11 +140,21 @@ app.whenReady().then(async()=>{
   await run('window.original=document.querySelector(".j-body");void 0');
   assert.equal(await run('document.querySelector(".j-palettes")'),null);
   const gauges='[...document.querySelectorAll(".j-meters b,.j-disk b")].map(el=>el.textContent)';
-  assert.deepEqual(await run(gauges),['—','—','—','—']);
-  const now=Date.now(),systemMetrics={cpu:100,memory:76,read:87442100,write:0,observedAt:now};
+  assert.deepEqual(await run(gauges),['—','—','—','—','—']);
+  const keys='[...document.querySelectorAll(".j-meters span")].map(el=>el.textContent)';
+  assert.deepEqual(await run(keys),['CPU','GPU','内存']);
+  const now=Date.now(),systemMetrics={cpu:100,gpu:49.8,memory:76,read:87442100,write:0,observedAt:now};
   send([first,child,waiter],{systemMetrics},now);
   await until('document.querySelector("#j-cpu b").textContent==="100%"');
-  assert.deepEqual(await run(gauges),['100%','76%','87.4','0']);
+  assert.deepEqual(await run(gauges),['100%','50%','76%','87.4','0']);
+  assert.equal(await run('document.querySelector("#j-gpu").style.getPropertyValue("--fill")'),'50%');
+  await centered();
+  for(const [gpu,text,level] of [[null,'—','unknown'],[0,'0%','normal'],[87,'87%','high'],[100,'100%','critical']]){
+    send([first,child,waiter],{systemMetrics:{...systemMetrics,gpu}},now);
+    await until('document.querySelector("#j-gpu b").textContent==='+JSON.stringify(text));
+    assert.equal(await run('document.querySelector("#j-gpu").dataset.level'),level);
+    assert.deepEqual(await run(gauges),['100%',text,'76%','87.4','0']);
+  }
   assert.equal(await run('document.querySelector("#j-read small").textContent'),'MB/s');
   assert.equal(await run('window.original===document.querySelector(".j-body")'),true);
   const clockSize=await run('document.querySelector("#j-clock svg").getBoundingClientRect().height');
@@ -159,7 +172,7 @@ app.whenReady().then(async()=>{
   assert.notEqual(afterMinute[3],beforeMinute[3]);
   assert.equal(await run('document.getElementById("j-clock").dateTime.slice(11,16)'),'00:01');
   assert.equal(await run('document.querySelector("#j-clock svg").getBoundingClientRect().height'),clockSize);
-  assert.deepEqual(await run(gauges),['—','—','—','—']);
+  assert.deepEqual(await run(gauges),['—','—','—','—','—']);
   await click('#j-roster');await click('#roster-list button');await until('!document.getElementById("inspector").hidden');await click('#close-inspector');
   const fourteen=Array.from({length:14},(_,i)=>task('item-'+i,['planning','testing','reading','coding'][i%4]));
   const pools=quota(31);
@@ -179,6 +192,7 @@ app.whenReady().then(async()=>{
   assert.deepEqual(await run(rings+'.map(r=>r[4][0])'),[49,49,49]);
   assert.deepEqual(queries,['antigravity']);
   await click('#j-language');await until('document.documentElement.lang==="en"');
+  assert.deepEqual(await run(keys),['CPU','GPU','MEM']);
   assert.equal(await run(overlaps),false);
   await centered();
   send(fourteen,{codexQuota:{available:false,windows:[]}});

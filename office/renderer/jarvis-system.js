@@ -13,13 +13,13 @@
   function set(node,text){if(node.textContent!==text)node.textContent=text;}
   function update(sample,now,lang){
     const fresh=sample&&sample.observedAt<=now&&now-sample.observedAt<6500;
-    for(const metric of ['cpu','memory','read','write']){
+    for(const metric of ['cpu','gpu','memory','read','write']){
       const row=document.getElementById('j-'+metric);
       const value=fresh?sample[metric]:null;
-      if(metric==='cpu'||metric==='memory'){
+      if(metric==='cpu'||metric==='gpu'||metric==='memory'){
         const n=Number.isFinite(value)&&value>=0&&value<=100?Math.round(value):null;
         const [key,,label]=row.children;
-        set(key,metric==='cpu'?'CPU':lang==='en'?'MEM':'内存');
+        if(metric==='memory')set(key,lang==='en'?'MEM':'内存');
         set(label,n===null?'—':n+'%');
         const cells=n?Math.max(1,Math.round(n*12/100)):0;
         const fill=(cells*100/12)+'%';

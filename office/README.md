@@ -6,7 +6,7 @@
 
 ## Jarvis · 当前源码预览 / Source preview
 
-新版默认打开 Jarvis。没有任务时，屏幕中央只有一团粒子。每个独立主会话对应一个等大的形体，子任务沿所属形体运动。多条子任务轨迹每 13 秒分批轮换，优先保留需要处理的任务。工作结束后，形体重新合一。等待回复时会出现琥珀色提示，错误会显示红色裂纹和文字。左上显示香港时间和全系统 CPU、内存占用。右上显示磁盘每秒读取、写入量。窗口可见时约每两秒采样一次。内存按不可清除的匿名页、有线页和压缩器实际占用估算，不含文件缓存。初次采样和取不到数据时显示短横线。隐藏窗口会暂停粒子时钟，减少动态或低功耗模式会让粒子静止。
+新版默认打开 Jarvis。没有任务时，屏幕中央只有一团粒子。每个独立主会话对应一个等大的形体，子任务沿所属形体运动。多条子任务轨迹每 13 秒分批轮换，优先保留需要处理的任务。工作结束后，形体重新合一。等待回复时会出现琥珀色提示，错误会显示红色裂纹和文字。左上显示香港时间，旁边三条分段仪表依次显示整机 CPU、GPU 和内存占用。GPU 使用 macOS 驱动报告的设备利用率。若有多个设备报告，显示其中的最高值。右上显示磁盘每秒读取、写入量。窗口可见时约每两秒采样一次。内存按不可清除的匿名页、有线页和压缩器实际占用估算，不含文件缓存。CPU 与磁盘速率在第二次采样后出现。缺失或过期的读数显示短横线，实际零占用显示 0%。隐藏窗口会暂停粒子时钟，减少动态或低功耗模式会让粒子静止。
 
 同一会话在编码、阅读、运行和测试间切换时，文字立即更新，粒子沿当前轨迹逐渐转向新的形态。子任务在粒子流淡出前恢复时会沿用原来的轨迹。等待回复和错误提示会立即变色。
 
@@ -26,7 +26,7 @@ Jarvis 待机时为冰蓝色。新会话按首次观察到的任务类型从 56 
 
 底部从左到右显示 Codex、Cursor 和 Antigravity 的剩余额度。外环对应下方百分比，内环对应另一组已报告的额度。多组数据每 15 秒轮换，减少动态或低功耗模式固定在首组。虚线表示没有可用数据，星号表示报告已过期。日常观察只读取 Codex 本地日志和 CodexBar 提供的本地报告。只有主动使用详情中的查询按钮，才会调用本机已登录的工具查询额度，可能联网。右侧保留活跃数和今日、本周 Token 统计，打开可查看历史。
 
-Jarvis is the default view in this source build. Each independent main session gets an equal particle form. Subtasks flow around their own parent, with up to three paths shown together. The forms reunite as work ends. Waiting and errors keep a visible text label. The header shows Hong Kong time, system-wide CPU and memory use, and aggregate disk read and write rates. While visible, the app samples local counters every two seconds. Memory excludes file cache. A dash indicates a missing reading or a pending baseline. Hidden windows pause motion. Reduced motion and low power keep the display still.
+Jarvis is the default view in this source build. Each independent main session gets an equal particle form. Subtasks flow around their own parent, with up to three paths shown together. The forms reunite as work ends. Waiting and errors keep a visible text label. Three stacked gauges next to the Hong Kong clock show system CPU, GPU and memory use. GPU shows the highest device utilization reported by a macOS graphics driver. Disk read and write rates appear on the right. While visible, the app samples local counters every two seconds. Memory excludes file cache. A dash indicates a missing or stale reading, or a pending CPU or disk baseline. Hidden windows pause motion. Reduced motion and low power keep the display still.
 
 As a session switches between coding, reading, running and testing, the label updates immediately while the particles keep moving into the new shape. A subtask that returns before its trail fades picks up where it left off. Waiting and error colours appear immediately.
 
