@@ -7,9 +7,8 @@ const { readWidgetQuotas, parseCursorUsage } = require('./cursor-quota.cjs');
 const { parseAntigravityQuota } = require('./antigravity-quota.cjs');
 const { STALE_AFTER_MS } = require('./codex-quota.cjs');
 
-// Ordinary broadcasts read only published local measurements. A user can
-// request a fresh report via one of two fixed, non-interactive usage commands.
-// The command, arguments and paths are never supplied by a renderer.
+// Broadcasts only read cached values. The scheduler and manual refresh share
+// one in-flight query. No account, endpoint or command comes from a renderer.
 const commands = {
   antigravity: ['agy', ['usage', '--json']],
   cursor: ['codexbar', ['usage', '--provider', 'cursor', '--json', '--json-only']]
@@ -24,8 +23,8 @@ async function query([binary, args]) {
   return stdout;
 }
 
-function createProviderQuotas({homeDir, now=Date.now, read=readWidgetQuotas, request=query}={}) {
-  const manual = new Map(), pending = new Map(), last = new Map();
+function createProviderQuotas({homeDir, now=Date.now, read=readWidgetQuotas, request=query, readCursorPlan}={}) {
+  const reports = new Map(), pending = new Map(), last = new Map();
   let local, checkedAt;
   function snapshot() {
     const time=now();
@@ -35,8 +34,10 @@ function createProviderQuotas({homeDir, now=Date.now, read=readWidgetQuotas, req
     }
     const result={};
     for(const id of Object.keys(commands)) {
-      const recent=manual.get(id), passive=local[id];
-      const best=recent && (!passive.available || recent.observedAt>passive.observedAt) ? recent : passive;
+      const recent=reports.get(id), passive=local[id];
+      const direct=recent?.source==='cursor-cli' && time>=recent.observedAt && time-recent.observedAt<STALE_AFTER_MS
+        && recent.windows.every(w=>w.resetAt==null || w.resetAt>time);
+      const best=recent && (direct || !passive.available || recent.observedAt>passive.observedAt) ? recent : passive;
       const stale=best.available && (best.stale || time<best.observedAt-60000 || time-best.observedAt>STALE_AFTER_MS
         || best.windows.some(w=>w.resetAt!=null && w.resetAt<=time));
       result[id]={...best,stale};
@@ -51,11 +52,17 @@ function createProviderQuotas({homeDir, now=Date.now, read=readWidgetQuotas, req
     last.set(id,started);
     const job=(async()=>{
       try {
-        const raw=await request(commands[id]);
-        if(raw==null)return {ok:false,reason:'missing'};
-        const report=id==='cursor'?parseCursorUsage(raw,{now:started}):parseAntigravityQuota(raw,{now:now(),observedAt:started});
+        let report;
+        if(id==='cursor' && readCursorPlan) {
+          try { report=await readCursorPlan(); } catch { /* Try the existing CodexBar integration. */ }
+        }
+        if(!report?.available) {
+          const raw=await request(commands[id]);
+          if(raw==null)return {ok:false,reason:'missing'};
+          report=id==='cursor'?parseCursorUsage(raw,{now:started}):parseAntigravityQuota(raw,{now:now(),observedAt:started});
+        }
         if(!report.available) return {ok:false,reason:'unavailable'};
-        if (!manual.has(id) || report.observedAt>=manual.get(id).observedAt) manual.set(id,report);
+        if (!reports.has(id) || report.observedAt>=reports.get(id).observedAt) reports.set(id,report);
         return {ok:true};
       } catch { return {ok:false,reason:'failed'}; }
     })();

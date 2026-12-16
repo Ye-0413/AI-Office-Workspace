@@ -87,6 +87,50 @@ test('live percentage changes keep their phase, quiet mode pins the first window
   assert.deepEqual(h.read('codex'),['90%','5h','1/2']);
 });
 
+test('Cursor shows the CLI source, polls every 30s and rotates short pool labels independently of updates',async()=>{
+  const h=fixture();
+  const cycle=30*1440;
+  const pools=['Total','Auto','API'].map((label,i)=>({label,usedPercent:10+i*20,windowMinutes:cycle,resetAt:start+cycle*60000}));
+  const update=(ms,language='en',source='cursor-cli')=>h.update({now:start+ms,providerQuotas:{
+    cursor:{...report(...pools),source,observedAt:start+Math.floor(ms/30000)*30000}
+  }},language);
+  update(0);
+  const section=h.get('j-report-data').children[2];
+  const header=section.children[0],date=header.children[1],action=header.children[2];
+  assert.match(date.textContent,/Cursor CLI .*every 30 seconds/);
+  assert.doesNotMatch(date.textContent,/CodexBar/);
+  assert.deepEqual(h.read('cursor'),['90%','Total','1/3']);
+  assert.equal(section.children[1].children[0].children[0].textContent,'Total · 30d');
+  assert.match(section.children[1].children[0].lastElementChild.textContent,/Resets /);
+  update(15000);
+  assert.deepEqual(h.read('cursor'),['70%','Auto','2/3']);
+  update(30000,'zh');
+  assert.deepEqual(h.read('cursor'),['50%','API','3/3']);
+  assert.match(date.textContent,/Cursor CLI .*每 30 秒/);
+  update(45000,'zh','codexbar-cli');
+  assert.match(date.textContent,/CodexBar .*每 30 秒/);
+  assert.doesNotMatch(date.textContent,/Cursor CLI/);
+  assert.deepEqual(h.read('cursor'),['90%','总额度','1/3']);
+  assert.deepEqual(h.queries,[]);
+  await action.click();
+  assert.deepEqual(h.queries,['cursor']);
+  assert.equal(section.lastElementChild.textContent,'已更新');
+});
+
+test('Cursor retains its polling notice without data and keeps irregular billing cycles out of the footer',()=>{
+  const h=fixture();
+  h.update({now:start},'en');
+  const section=h.get('j-report-data').children[2],date=section.firstElementChild.children[1];
+  assert.match(date.textContent,/every 30 seconds/);
+  assert.doesNotMatch(date.textContent,/Cursor CLI|CodexBar/);
+  assert.doesNotMatch(section.children[1].firstElementChild.textContent,/local report/i);
+  const cursor={...report({label:'Auto',windowMinutes:43201,usedPercent:45}),source:'cursor-cli',stale:true};
+  h.update({now:start,providerQuotas:{cursor}},'en');
+  assert.deepEqual(h.read('cursor'),['55% *','Auto','']);
+  assert.match(date.textContent,/Stale/);
+  assert.doesNotMatch(section.children[1].firstElementChild.firstElementChild.textContent,/43201m/);
+});
+
 test('unknown periods, stale observations and changes to the measured pool set remain distinguishable',()=>{
   const h=fixture();
   const codexQuota={...report({...short,windowMinutes:null},{...week,windowMinutes:null},{usedPercent:101}),stale:true};

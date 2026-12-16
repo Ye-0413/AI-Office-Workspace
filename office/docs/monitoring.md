@@ -272,9 +272,24 @@ separately.
 
 The local records have no reliable account identifier, so a report cannot be
 bound to the currently signed-in account and may reflect another account
-used on this machine. The observer does not read credentials or make network
+used on this machine. The Codex quota observer does not read credentials or make network
 requests, and the value does not represent a monetary API balance. Quota
 observations do not create sessions or change activity state.
+
+**Cursor quota** follows the approach in [OpenBot's Cursor reader](https://github.com/openbot-hub/openbot/blob/main/src/backend/cursor-usage.ts).
+At launch and every 30 seconds, the main process uses the existing Cursor CLI
+sign-in from macOS Keychain to request current usage and plan information over
+HTTPS from `api2.cursor.sh`. The requests reject redirects. Jarvis keeps only
+the observation time, pool labels, percentages and billing window in memory.
+It does not save the login or raw response, or send them to the renderer.
+The gauge shows remaining Total, Auto and API allowances when reported.
+Merged plans show one total.
+
+Manual and scheduled checks share a request. If the direct check fails,
+Jarvis tries the local CodexBar CLI. Local widget reports remain available
+as a fallback. Failed checks never advance the observation time or set usage
+to zero. A reading is stale after five minutes or at its billing reset.
+Isolated test profiles and smoke runs skip automatic account checks.
 
 The usage-history token section uses the same date, tool and root/helper
 filters as the observed activity section, while keeping their meanings

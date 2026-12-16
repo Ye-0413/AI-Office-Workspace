@@ -65,6 +65,7 @@ async function startMain(t, { now, dataDir: requestedDataDir } = {}) {
         screen: { getAllDisplays: () => [] }, shell: { openPath: async () => '' },
       };
       if (name === './lib/codex-monitor.cjs') return { createCodexMonitor: observer('monitor') };
+      if (name === './lib/system-metrics.cjs') return { createSystemMetrics: () => ({ sample: async () => null }) };
       if (name === './lib/session-usage-monitor.cjs') return { createSessionUsageMonitor: options => requireFromMain(name).createSessionUsageMonitor({ ...options, homeDir: dataDir, codexHome: path.join(dataDir,'codex'), claudeHome: path.join(dataDir,'claude') }) };
       if (name === './lib/manual-questions.cjs') return {createManualQuestions:()=>({start:async()=>{},stop(){},snapshot:()=>[],status:()=>({available:true}),submit:input=>({id:input.id,state:'awaiting-delivery'}),native:()=>({dismissed:true})})};
       if (name === './lib/additional-session-monitor.cjs') return {createAdditionalSessionMonitor:()=>({start(){},stop(){},refresh:async()=>{},status:()=>({providers:[],sources:[],bytesRead:0,completedScans:1,pendingFiles:0,lastScanAt:null})})};
@@ -144,6 +145,8 @@ test('hook and read-only monitor events feed the real store while attention rema
 test('one observation batch sends one final view while history, quota and attention retain their evidence', async t => {
   const runtime = await startMain(t);
   runtime.ipcMain.emit('office:preload-ready', { sender: runtime.window.webContents });
+  // Let the asynchronous startup heartbeat finish before counting event batches.
+  await new Promise(resolve => setImmediate(resolve));
   runtime.sends.length = 0;
   const inspections = runtime.observations.bridge.detection;
   inspections.length = 0;
@@ -168,8 +171,7 @@ test('one observation batch sends one final view while history, quota and attent
   runtime.invoke('snapshot');
   assert.deepEqual(inspections, [true, false], 'an explicit refresh probes current files');
   const timer = delay => [...runtime.timers.values()].find(entry => entry.delay === delay).callback();
-  timer(5000); timer(2000);
-  await Promise.resolve();
+  timer(5000); await timer(2000);
   assert.equal(runtime.sends.length, 2, 'a quiet prune does not duplicate the two-second refresh');
   assert.ok(emit({ session_id: 'next-batch', turn_id: 'turn-2', hook_event_name: 'UserPromptSubmit' }));
   runtime.window.isVisible = () => false;

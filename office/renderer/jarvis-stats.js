@@ -18,14 +18,19 @@
     const sections={},pending=new Set();
     let language='zh';
     const tr=(zh,en)=>language==='en'?en:zh;
+    const queryTool=id=>id==='cursor'?tr('Cursor CLI 或 CodexBar','Cursor CLI or CodexBar'):'Antigravity CLI';
     const time=value=>new Intl.DateTimeFormat(language==='en'?'en-GB':'zh-CN',{
       timeZone:'Asia/Hong_Kong',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
     }).format(value);
     open.addEventListener('click',()=>dialog.showModal(),{signal});
-    function part(w,index,windows,compact=false){
-      const duration=quota.formatDuration(w.windowMinutes,language,true);
+    function part(id,w,index,windows,compact=false){
+      const billing=id==='cursor'&&w.windowMinutes>10080;
+      const duration=billing&&w.windowMinutes%1440?tr('账单周期','Billing cycle'):quota.formatDuration(w.windowMinutes,language,true);
       let label=w.label==='Total'?tr('总额度','Total'):w.label;
       const same=windows.some((other,i)=>i!==index&&other.label===w.label&&other.windowMinutes===w.windowMinutes);
+      // Keep the billing period and reset in the report. A pool name alone
+      // fits even the 800px footer and stays legible throughout rotation.
+      if(billing&&compact&&label&&!same)return label;
       if(same||(!label&&!duration&&windows.length>1)){
         const slot={primary:tr('第一窗','Primary'),secondary:tr('第二窗','Secondary'),tertiary:tr('第三窗','Third')}[w.slot];
         label=[label,slot||'#'+(index+1)].filter(Boolean).join(' · ');
@@ -62,7 +67,7 @@
           let result;
           try { result=await bridge.refreshQuota(id); } catch { result={ok:false}; }
           pending.delete(id);action.disabled=false;
-          const tool=id==='cursor'?'CodexBar':'Antigravity CLI';
+          const tool=queryTool(id);
           const message=result?.ok?tr('已更新','Updated')
             :result?.reason==='cooldown'?tr('请稍后重试','Try again in a few seconds')
             :result?.reason==='missing'?tr('未找到 '+tool,tool+' was not found')
@@ -82,7 +87,7 @@
       const title=providers[id], current=windows[index];
       const value=current?fmt(current.usedPercent):'—';
       const stale=Boolean(current&&report.stale);
-      const period=current?part(current,index,windows,true):'';
+      const period=current?part(id,current,index,windows,true):'';
       const caption=windows.length===1&&period===tr('总额度','Total')?'':period;
       const position=windows.length>1?(index+1)+'/'+windows.length:'';
       let info=cell.querySelector('small');
@@ -104,24 +109,27 @@
         circle.setAttribute('opacity',left>0?'1':'0');
       }
       cell.title=[title,position,period,current?tr('剩余 ','Remaining ')+value:tr('暂无记录','No report'),stale&&tr('已过期','Stale')].filter(Boolean).join(' · ');
-      const tool=id==='cursor'?'CodexBar':'Antigravity CLI';
+      const tool=queryTool(id);
       write(action,tr('查询额度','Check quota'));
       action.title=tr('通过本机 '+tool+' 查询，可能联网','Check with '+tool+' on this Mac. This may use the network.');
-      const source=id==='codex'?tr('会话日志','Session logs'):report?.source==='agy-usage'?'Antigravity CLI'
+      const source=id==='codex'?tr('会话日志','Session logs'):id==='cursor'&&report?.source==='cursor-cli'?'Cursor CLI'
+        :report?.source==='agy-usage'?'Antigravity CLI'
         :report?.source==='agy-statusline'?tr('Antigravity 状态栏','Antigravity status line'):'CodexBar';
       const stamp=current&&Number.isFinite(report.observedAt)?time(report.observedAt):'';
-      write(date,[current&&source,stamp,stale&&tr('过期','Stale')].filter(Boolean).join(' · '));
+      const cadence=id==='cursor'&&tr('每 30 秒自动查询','Checks every 30 seconds');
+      write(date,[current&&source,stamp,stale&&tr('过期','Stale'),cadence].filter(Boolean).join(' · '));
       const signature=JSON.stringify([language,windows]);
       if(sections[id].signature===signature)return;
       sections[id].signature=signature;
       const rows=document.createDocumentFragment();
       if(!current)rows.append(node('p',id==='codex'?tr('等待本机 Codex 会话报告额度。','Waiting for a local Codex quota report.')
+        :id==='cursor'?tr('还没有 Cursor 额度记录。请确认已登录 Cursor CLI 或 CodexBar。','No Cursor report yet. Check your sign-in in Cursor CLI or CodexBar.')
         :tr('暂无本地记录。可用 '+tool+' 查询。','No local report. Check with '+tool+'.')));
       for(const [i,w] of windows.entries()){
         const row=node('div'),meter=node('meter');
         meter.max=100;meter.value=100-w.usedPercent;meter.setAttribute('aria-hidden','true');
         row.className='j-quota-row';
-        row.append(node('span',part(w,i,windows)||tr('剩余额度','Remaining')),meter,node('strong',fmt(w.usedPercent)),
+        row.append(node('span',part(id,w,i,windows)||tr('剩余额度','Remaining')),meter,node('strong',fmt(w.usedPercent)),
           node('span',Number.isFinite(w.resetAt)?tr('重置 ','Resets ')+time(w.resetAt):tr('未报告重置时间','Reset time unknown')));
         rows.append(row);
       }

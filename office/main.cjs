@@ -18,6 +18,8 @@ const {createSetupManager}=require('./lib/setup-manager.cjs');
 const {createCodexMonitor}=require('./lib/codex-monitor.cjs');
 const {createCodexQuota}=require('./lib/codex-quota.cjs');
 const {createProviderQuotas}=require('./lib/provider-quotas.cjs');
+const {startCursorPoll}=require('./lib/cursor-poll.cjs');
+const {createCursorPlanReader}=require('./lib/cursor-plan.cjs');
 const {mergeObservationHealth}=require('./lib/observation-health.cjs');
 const {createObserverBridge}=require('./lib/observer-bridge.cjs');
 const {getProvider}=require('./lib/provider-catalog.cjs');
@@ -39,7 +41,11 @@ else {
 let win=null,windowVisibility=null,recovery=null,settings,liveStore,activityStats,usageLog,usageApi,usageRecap,unlockLedger,tokenStore,tokenMonitor,additionalMonitor,manualQuestions,setupManager,monitor,codexQuota,bridge,pruneTimer=null,refreshTimer=null,ready=false,providerMutation=false;
 const systemMonitor=createSystemMetrics();
 let systemMetrics=null,jarvisHistory=null;
-const providerQuotas=createProviderQuotas({homeDir:process.env.MINI_OFFICE_DATA_DIR?dataDir:undefined});
+const providerQuotas=createProviderQuotas({
+  homeDir:process.env.MINI_OFFICE_DATA_DIR?dataDir:undefined,
+  readCursorPlan:process.env.MINI_OFFICE_DATA_DIR||process.env.MINI_OFFICE_SMOKE_REPORT?undefined:createCursorPlanReader()
+});
+let stopCursorPoll;
 let broadcastScheduled=false,pendingSessions;
 const rendererErrors=[];
 const diagnostics=createDiagnosticLog({dir:path.join(dataDir,'usage-history')});
@@ -193,8 +199,9 @@ app.whenReady().then(async()=>{
   // heartbeat for time-based presentation and monitor health.
   pruneTimer=setInterval(()=>{liveStore.prune();usageLog.reconcile(liveStore.snapshot());if(++pruneTicks%12===0)logRejections();},5000);
   refreshTimer=setInterval(heartbeat,2000);
+  stopCursorPoll=startCursorPoll({quotas:providerQuotas,onRefresh:scheduleBroadcast,env:process.env});
   win.on('closed',()=>{recovery?.dispose();windowVisibility?.dispose();win=null;});
 }).catch(error=>{console.error('[AI Work Space]',error);app.quit();});
 app.on('window-all-closed',()=>app.quit());
-app.on('before-quit',()=>{ready=false;windowVisibility?.dispose();if(pruneTimer)clearInterval(pruneTimer);if(refreshTimer)clearInterval(refreshTimer);monitor?.stop();tokenMonitor?.stop();additionalMonitor?.stop();tokenStore?.close();manualQuestions?.stop();bridge?.stop();usageLog?.close();activityStats?.close();});
+app.on('before-quit',()=>{ready=false;stopCursorPoll?.();windowVisibility?.dispose();if(pruneTimer)clearInterval(pruneTimer);if(refreshTimer)clearInterval(refreshTimer);monitor?.stop();tokenMonitor?.stop();additionalMonitor?.stop();tokenStore?.close();manualQuestions?.stop();bridge?.stop();usageLog?.close();activityStats?.close();});
 }
