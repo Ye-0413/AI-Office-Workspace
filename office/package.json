@@ -1,6 +1,6 @@
 {
   "name": "ai-mini-office",
-  "version": "0.26.1",
+  "version": "0.26.2",
   "description": "Observe your agent team collaboration in your spare display",
   "main": "main.cjs",
   "type": "commonjs",
@@ -16,6 +16,7 @@
     "verify:bundle": "node scripts/verify-bundle.cjs",
     "test:jarvis": "node --test test/jarvis-*.test.cjs test/*quota*.test.cjs",
     "verify:jarvis": "electron test/jarvis-renderer.cjs",
+    "verify:antigravity": "electron test/antigravity-renderer.cjs",
     "verify:renderer": "electron test/renderer-smoke.cjs",
     "verify:packaged-hook": "node scripts/smoke-packaged-hook.cjs",
     "verify:packaged-flow": "node scripts/verify-packaged-flow.cjs",

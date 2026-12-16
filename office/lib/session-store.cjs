@@ -146,6 +146,16 @@ function createSessionStore({ now = Date.now, staleMs = 120000, maxSessions = 10
       s.lastEventAt = at; s.heartbeats++;
       return 'duplicate-heartbeat';
     }
+    // Antigravity mirrors and optional hooks have no common tool lifecycle.
+    // A delayed result or a stale mirror cannot reopen a settled conversation.
+    if (s && event.provider === 'antigravity-cli') {
+      const summary = event.evidence?.source === 'antigravity-db';
+      if (summary && at < s.hookAt) return 'older-than-hook';
+      if (s.settlementBoundary && !s.turnOpen) {
+        if (summary && (terminal.has(event.event) || (event.turnStartedAt || at) <= s.settlementBoundary.at)) return 'settled-antigravity-turn';
+        if (isHook(event) && event.event === 'activity' && (!event.turnId || event.turnId === s.turnId)) return 'late-antigravity-result';
+      }
+    }
     // Cursor's conservative integration intentionally installs only passive
     // completion hooks on unverified hosts (including CLI versions). A fresh
     // native result is real activity even when its start was not observed.

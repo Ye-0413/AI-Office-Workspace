@@ -5,6 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { createHash } = require('node:crypto');
 const { actorKey, classifyShell } = require('./provider-events.cjs');
+const { createAntigravityMonitor } = require('./antigravity-monitor.cjs');
 const { classifyCodexTool } = require('./codex-tool-activity.cjs');
 
 // Native formats and accounting adapted from CC Switch (MIT), pinned at
@@ -15,7 +16,7 @@ const LIMITS = Object.freeze({ bytes: 8 * 1024 * 1024, json: 4 * 1024 * 1024,
   chunk: 512 * 1024, entries: 256, files: 24, depth: 10, fingerprint: 4096,
   recent: 96, messages: 128, tools: 64, seen: 1024, trackedFiles: 4096, deferredRows: 64, liveFresh: 5 * 60 * 1000 });
 const PROVIDERS = Object.freeze(['gemini-cli', 'pi', 'omp', 'kimi-cli', 'opencode']);
-const ACTIVITY_PROVIDERS = Object.freeze(['gemini-cli', 'pi', 'omp']);
+const ACTIVITY_PROVIDERS = Object.freeze(['gemini-cli', 'pi', 'omp', 'antigravity-cli']);
 const hash = value => createHash('sha256').update(typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)).digest('hex');
 const object = value => value && typeof value === 'object' && !Array.isArray(value) ? value : null;
 const id = value => typeof value === 'string' && value.length > 0 && value.length <= 256 && !/[\s\u0000-\u001f\u007f]/.test(value) ? value : null;
@@ -209,6 +210,8 @@ function createAdditionalSessionMonitor({ store, homeDir = os.homedir(), env = p
   const sourceStats = new Map(PROVIDERS.map(provider => [provider, { provider, usage: true, activity: ACTIVITY_PROVIDERS.includes(provider), available: false, files: 0, error: '' }]));
   let startedAt = now(), running = false, closed = false, scanning = false, timer, discovery, pending;
   let passes = 0, completedScans = 0, recentOffset = 0, bytesRead = 0, malformedLines = 0, oversizedLines = 0, rewrites = 0, events = 0, lastScanAt = null, error = '';
+  const antigravity = createAntigravityMonitor({ homeDir, now, rejectLinks,
+    onEvent: typeof onEvent === 'function' ? event => { onEvent(event); events++; } : undefined });
   function sourceSeen(source) {
     const stats = sourceStats.get(source.provider), files = uniqueFiles.get(source.provider), key = hash(source.file);
     stats.available = true;
@@ -379,6 +382,7 @@ function createAdditionalSessionMonitor({ store, homeDir = os.homedir(), env = p
     scanning = true; const budget = { remaining: LIMITS.bytes }, errors = [], candidates = new Map();
     const add = source => { if (source) candidates.set(`${source.provider}\0${source.file}`, source); };
     try {
+      antigravity.scan();
       for (const [key, source] of [...backlog].slice(0, 8)) { backlog.delete(key); add(source); }
       const active = [...recent.values()];
       for (let i = 0; i < Math.min(8, active.length); i++) add(active[(recentOffset + i) % active.length]);
@@ -404,12 +408,12 @@ function createAdditionalSessionMonitor({ store, homeDir = os.homedir(), env = p
     return status();
   }
   function status() { return { running, scanning, readOnly: true, source: 'native-session-logs', providers: [...PROVIDERS], activityProviders: [...ACTIVITY_PROVIDERS],
-    sources: [...sourceStats.values()].map(value => ({ ...value, error: sourceError(value.provider) || '' })), passes, completedScans, scanInProgress: !!discovery || backlog.size > 0 || completedScans === 0,
+    sources: [...sourceStats.values()].map(value => ({ ...value, error: sourceError(value.provider) || '' })).concat({ ...antigravity.status }), passes, completedScans, scanInProgress: !!discovery || backlog.size > 0 || completedScans === 0,
     bytesRead, malformedLines, oversizedLines, rewrites, events, lastScanAt, pendingFiles: backlog.size,
     ...(error ? { error } : {}) }; }
   function refresh() { if (pending) return pending; pending = Promise.resolve().then(scan).finally(() => { pending = null; }); return pending; }
   function start() { if (running || closed) return; running = true; refresh(); timer = setInterval(refresh, intervalMs); timer.unref?.(); }
-  function stop() { if (timer) clearInterval(timer); timer = null; running = false; closed = true; discovery?.return(); discovery = null; recent.clear(); backlog.clear(); liveSessions.clear(); seen.clear(); }
+  function stop() { if (timer) clearInterval(timer); timer = null; running = false; closed = true; discovery?.return(); discovery = null; antigravity.stop(); recent.clear(); backlog.clear(); liveSessions.clear(); seen.clear(); }
   return Object.freeze({ start, stop, scan, refresh, status });
 }
 

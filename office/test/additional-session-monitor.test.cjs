@@ -68,7 +68,7 @@ test('historical Gemini/Pi/OMP/Kimi usage imports independently without publishi
   assert.deepEqual([g.inputTokens, g.outputTokens, g.cacheReadTokens, g.reasoningTokens], [70, 25, 30, 5]);
   const k = [...f.store.records.values()].find(row => row.provider === 'kimi-cli'); assert.equal(k.model, 'actual-kimi-model'); assert.equal(k.sessionId, 'session');
   assert.ok(!JSON.stringify([...f.store.cursors.values(), ...f.store.records.values()]).includes('PRIVATE'));
-  assert.deepEqual(m.status().activityProviders, ['gemini-cli', 'pi', 'omp']);
+  assert.deepEqual(m.status().activityProviders, ['gemini-cli', 'pi', 'omp', 'antigravity-cli']);
   assert.equal(m.status().sources.find(s => s.provider === 'kimi-cli').activity, false);
   assert.ok(m.status().completedScans >= 1); assert.equal(m.status().scanInProgress, false);
   for (let i = 0; i < 3; i++) m.scan();

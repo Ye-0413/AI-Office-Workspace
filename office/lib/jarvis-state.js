@@ -43,7 +43,8 @@
   function describe(session, language = 'zh') {
     if (!session || typeof session.id !== 'string' || !session.id || Scene.isClosed(session)) return null;
     const { kind, zh, en, tint, speed, priority } = currentForm(session);
-    const name = Scene.providerName(session.provider);
+    const name = session.provider === 'antigravity-cli' && session.evidence?.client === 'desktop'
+      ? 'Antigravity' : Scene.providerName(session.provider);
     return {
       id: session.id,
       parentId: typeof session.parentId === 'string' && session.parentId || null,

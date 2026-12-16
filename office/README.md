@@ -10,6 +10,8 @@
 
 同一会话在编码、阅读、运行和测试间切换时，文字立即更新，粒子沿当前轨迹逐渐转向新的形态。子任务在粒子流淡出前恢复时会沿用原来的轨迹。等待回复和错误提示会立即变色。
 
+Antigravity 桌面端、CLI 和 ACP 使用本机会话摘要自动识别当前活动，无需配置钩子。同一会话只显示一次，子任务沿主任务的粒子轨迹运动。读取、编辑和测试等类别来自最近的工具记录。额度和 Token 统计分别独立处理。
+
 Jarvis 待机时为冰蓝色。新会话按首次观察到的任务类型从 56 组配色中选色。同类任务并行时优先选视觉差异大的颜色。分身时新颜色沿粒子逐渐展开，结束时汇入仍在工作的形体，最后回到冰蓝。会话换工具不会换色，等待或错误只点亮少量提示色。颜色只保留在当前应用的内存中，覆盖活跃会话及最近离开的 512 个会话。
 
 光团每 8.4 至 10 秒呼吸一次。当天累计的 Agent 工作时长越长，呼吸越慢。呼气时，光团偶尔会凝视刚结束的会话所在的方向，或由一条纬线先行、其余纬线依次跟随，缓缓换轴。每段静息最多一次，约三分之一的静息段只有呼吸。视线方向仅在本次打开期间保留。
@@ -29,6 +31,8 @@ Jarvis 待机时为冰蓝色。新会话按首次观察到的任务类型从 56 
 Jarvis is the default view in this source build. Each independent main session gets an equal particle form. Subtasks flow around their own parent, with up to three paths shown together. The forms reunite as work ends. Waiting and errors keep a visible text label. Three stacked gauges next to the Hong Kong clock show system CPU, GPU and memory use. GPU shows the highest device utilization reported by a macOS graphics driver. Disk read and write rates appear on the right. While visible, the app samples local counters every two seconds. Memory excludes file cache. A dash indicates a missing or stale reading, or a pending CPU or disk baseline. Hidden windows pause motion. Reduced motion and low power keep the display still.
 
 As a session switches between coding, reading, running and testing, the label updates immediately while the particles keep moving into the new shape. A subtask that returns before its trail fades picks up where it left off. Waiting and error colours appear immediately.
+
+Antigravity Desktop, CLI and ACP activity is detected automatically from local conversation summaries. No hook setup is needed. Jarvis combines mirrored records into one session and shows helpers with their parent. Recent tool metadata distinguishes reading, editing and testing. This activity source is independent of quota and token accounting.
 
 New sessions choose from 56 colours based on their first observed task. Each session keeps its colour across tool changes. The colour spreads over the particles as they separate, then flows back to the remaining session or the ice-blue resting sphere. Active identities and the last 512 departures are retained in memory until the app closes.
 

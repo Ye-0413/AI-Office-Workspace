@@ -154,12 +154,28 @@ not reconstruct a working actor from old startup history. The reducer's
 bounded hook lease preserves recent hooks as the primary source while allowing
 fresh log evidence to repair a missing hook stream.
 
+[Antigravity](../lib/antigravity-monitor.cjs) uses the native conversation ID
+across Desktop, CLI and ACP. Each scan checks local summary databases under
+`~/.gemini/{antigravity,antigravity-cli,antigravity-acp}`. The observer reads
+only state columns for up to 96 recent conversations per database and reuses
+unchanged results. For duplicate IDs the latest valid timestamp wins, with
+step count and terminal state breaking ties. At startup a running summary
+must be fresh within three minutes. An idle snapshot cannot create an actor.
+Only a recorded parent ID links a helper. Silence never signals completion.
+
+For running sessions the reader can classify tools in the last 64 KiB of
+`brain/<id>/.system_generated/logs/transcript.jsonl`. It discards text and
+arguments locally. A missing transcript leaves the summary usable. Optional
+Antigravity hooks also report point-in-time tool results, with no invented
+pending calls. The observer does not install hooks or issue agent commands.
+
 ## Actual coverage
 
 | Tool | Local token source | Activity source |
 | --- | --- | --- |
 | Codex | JSONL in `CODEX_HOME/sessions` and `CODEX_HOME/archived_sessions`, defaulting to `~/.codex` | Existing hooks and bounded live rollout observer, including evidence-based fresh-state restoration |
 | Claude Code | JSONL in `CLAUDE_CONFIG_DIR/projects`, defaulting to `~/.claude/projects` | Existing hooks |
+| Antigravity Desktop, CLI and ACP | No token import | Read-only conversation summaries, recent tool activity and optional hooks |
 | Gemini CLI | `~/.gemini/tmp/*/chats/session-*.json` or `.jsonl`; native JSONL takes precedence over its JSON shadow | Existing hooks plus fresh native user/tool/explicit terminal records |
 | Pi | JSONL under the effective Pi agent directory's `sessions/`, normally `~/.pi/agent/sessions` | Existing extension plus fresh native session/tool records |
 | OMP | JSONL under the effective OMP agent/profile directory's `sessions/`, normally `~/.omp/agent/sessions` | Existing extension plus fresh native session/tool records |
