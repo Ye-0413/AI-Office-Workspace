@@ -4,6 +4,7 @@
 // It never runs upstream hook code, returns an approval, or reads AI settings.
 const { createHash } = require('node:crypto');
 const path = require('node:path');
+const { classifyAntigravityTool } = require('./antigravity-tool.cjs');
 const { getProvider, normalizeProviderId, PROVIDER_IDS } = require('./provider-catalog.cjs');
 const EXISTING = new Set(['codex', 'claude-code', 'cursor-agent', 'hermes']);
 const ADAPTED_PROVIDERS = Object.freeze(PROVIDER_IDS.filter((id) => !EXISTING.has(id)));
@@ -42,6 +43,11 @@ function actualId(value) { const result=id(value); return result && result !== '
 function text(value, max=96) { return typeof value === 'string' && !/[\u0000-\u001f\u007f]/.test(value) ? value.slice(0,max) : undefined; }
 function first(...values) { return values.find((value) => typeof value === 'string' && value.length); }
 function absolute(value) { return typeof value === 'string' && value.length <= 4096 && !/[\u0000-\u001f\u007f]/.test(value) && (path.posix.isAbsolute(value) || path.win32.isAbsolute(value)) ? value : undefined; }
+function antigravityTranscriptId(file) {
+  // The common parent folder "logs" cannot identify a conversation.
+  const match=absolute(file)?.replaceAll('\\','/').match(/\/brain\/([^/]+)\/(?:\.system_generated\/logs\/)?transcript(?:_full)?\.jsonl$/);
+  if (match && !['.','..','.system_generated','logs'].includes(match[1])) return actualId(match[1]);
+}
 function key(provider, session, subagent) { const base=provider+':'+encodeURIComponent(session); return subagent ? base+':'+encodeURIComponent(subagent) : base; }
 function explicitResult(raw, nativeEvent, provider) {
   const response = raw.tool_response ?? raw.toolResponse ?? raw.tool_output ?? raw.result;
@@ -104,7 +110,10 @@ function adaptUpstream(provider, raw, options = {}, normalizeCommon) {
   const child=actualId(raw.child_session_id);
   if (canonical === 'kirocrew' && !session) session=parent;
   if (!session && canonical === 'kiro-cli' && cwd) session='cwd:'+sha(cwd).slice(0,24);
-  if (!session && canonical === 'antigravity-cli' && absolute(raw.transcriptPath)) session=actualId(path.basename(path.dirname(raw.transcriptPath)));
+  if (canonical === 'antigravity-cli') {
+    session=actualId(first(raw.conversationId,raw.conversation_id)) || session || antigravityTranscriptId(first(raw.transcriptPath,raw.transcript_path));
+    parent=actualId(first(raw.parentConversationId,raw.parent_conversation_id)) || parent;
+  }
   if (child) { if (!parent) parent=session; session=child; }
   if (!session || (event.startsWith('Subagent') && !subagent && !child)) return null;
   const nativeTool=text(first(raw.tool_name,raw.toolName,toolCall.name,toolCall.toolName,data.name,ctx.toolName,canonical==='codewhale'?raw.DEEPSEEK_TOOL_NAME:undefined));
@@ -113,9 +122,9 @@ function adaptUpstream(provider, raw, options = {}, normalizeCommon) {
   if (typeof toolInput === 'string' && toolInput.length <= 65536) { try { toolInput=JSON.parse(toolInput); } catch { toolInput=undefined; } }
   const result=explicitResult(raw,nativeEvent,canonical);
   if (event === 'PostToolUse' && result?.isError === true) event='PostToolUseFailure';
-  if (canonical === 'antigravity-cli' && nativeEvent === 'Stop' && raw.fullyIdle === false) event='PostToolUse';
+  if (canonical === 'antigravity-cli' && nativeEvent === 'Stop' && raw.fullyIdle === false) event=result?.isError?'PostToolUseFailure':'PostToolUse';
   if (event === 'Stop' && (raw.failed === true || (canonical === 'deepseek-harness' && (data.reason?.kind || data.reason) === 'error'))) event='StopFailure';
-  if (canonical === 'antigravity-cli' && event === 'Stop' && /error|fail/i.test(raw.terminationReason || '')) event='StopFailure';
+  if (canonical === 'antigravity-cli' && event === 'Stop' && (result?.isError || /error|fail/i.test(raw.terminationReason || ''))) event='StopFailure';
   if (canonical === 'openclaw' && nativeEvent === 'model_call_ended' && raw.outcome === 'error' && !['aborted','terminated'].includes(raw.failureKind)) event='StopFailure';
   const turn=actualId(first(raw.turn_id,raw.turnId,raw.prompt_id,raw.promptId,raw.generation_id,raw.openclaw_run_id,raw.runId,canonical==='openclaw'?ctx.runId:undefined));
   const call=actualId(first(raw.tool_use_id,raw.toolUseId,raw.tool_call_id,raw.toolCallId,toolCall.id,data.callId));
@@ -139,9 +148,16 @@ function adaptUpstream(provider, raw, options = {}, normalizeCommon) {
   if (['Interrupt','StopCancelled','stop_cancelled'].includes(nativeEvent) || clawCancelled || (event === 'Stop' && (raw.interrupted === true || ['cancelled','aborted'].includes(raw.status)))) {
     normalized.event='interrupted';normalized.activity='idle';normalized.outcome='cancelled';normalized.summary='本轮已中断';
   }
-  // Some native clients omit call IDs. Preserve a point-in-time observation
-  // without inventing a tool lifecycle that the store could never correlate.
-  if (!call && ['tool-start','tool-end'].includes(normalized.event)) {
+  // Antigravity's passive hooks deliberately omit PreToolUse. A call ID
+  // still identifies the observation, but there is no pending call to close.
+  if (canonical === 'antigravity-cli' && normalized.event === 'tool-end') {
+    normalized.event='activity';
+    if (normalized.activity==='unknown') {
+      normalized.activity=classifyAntigravityTool(nativeTool,toolInput);
+      if (normalized.outcome==='success') normalized.summary='工具已返回';
+    }
+  } else if (!call && ['tool-start','tool-end'].includes(normalized.event)) {
+    // Other clients sometimes omit call IDs entirely.
     const ended=normalized.event==='tool-end';
     normalized.event='activity';
     if (ended) normalized.activity=normalized.outcome==='failure'?'error':'unknown';

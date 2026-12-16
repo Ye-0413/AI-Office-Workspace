@@ -130,6 +130,57 @@ test('workpermission events remain working observations and interrupted boundari
  assert.equal(adapt('antigravity-cli',{hook_event_name:'Stop',conversationId:'s',fullyIdle:false}).event,'activity');
 });
 
+test('Antigravity post-only hooks drive Jarvis while attaching mid-turn without a phantom tool',()=>{
+ const {createSessionStore}=require('../lib/session-store.cjs');
+ const {projection}=require('../lib/jarvis-state.js');
+ let now=1000;
+ const store=createSessionStore({now:()=>now});
+ const receive=(hookEventName,patch={})=>{
+  const event=normalizeEvent('antigravity-cli',{hookEventName,conversationId:'real',...patch},{receivedAt:++now});
+  assert.ok(event);
+  assert.equal(store.ingestDetailed(event),'accepted');
+  assert.doesNotMatch(JSON.stringify(event),/PRIVATE/);
+  return event;
+ };
+ const cast=()=>{
+  const sessions=store.snapshot();
+  assert.equal(sessions[0].activeTools,0);
+  return projection(sessions,{present:sessions,standby:[]},'en').mains.map(main=>main.kind);
+ };
+ const read=receive('PostToolUse',{toolCall:{id:'read',name:'view_file',args:{AbsolutePath:'/PRIVATE'}}});
+ assert.equal(read.event,'activity');assert.equal(read.toolCallId,'read');
+ assert.equal(read.toolName,'view_file');assert.equal(read.outcome,'unknown');
+ assert.deepEqual(cast(),['read']);
+ assert.equal(store.ingest(read),false);
+ receive('PostToolUse',{toolCall:{name:'write_to_file',args:{CodeContent:'PRIVATE'}}});
+ assert.deepEqual(cast(),['code']);
+ receive('PostToolUse',{toolCall:{id:'test',name:'run_command',args:{CommandLine:'npm test'}}});
+ assert.deepEqual(cast(),['test']);
+ receive('PostToolUse',{toolCall:{id:'other',name:'uncategorized_tool'}});
+ assert.deepEqual(cast(),['run']);
+ receive('Stop',{fullyIdle:false});
+ assert.deepEqual(cast(),['run']);
+ const failed=receive('PostToolUse',{toolCall:{id:'failed',name:'run_command'},error:'PRIVATE'});
+ assert.equal(failed.outcome,'failure');assert.deepEqual(cast(),['error']);
+ receive('PostInvocation');
+ assert.deepEqual(cast(),[]);
+});
+
+test('Antigravity keeps conversation and parent identity across native and transcript-only hooks',()=>{
+ const provider='antigravity-cli';
+ const start=raw=>adapt(provider,{hookEventName:'PreInvocation',...raw});
+ const transcriptPath='/home/user/.gemini/antigravity-cli/brain/A/.system_generated/logs/transcript.jsonl';
+ const a=start({transcriptPath,parentConversationId:'root'});
+ assert.equal(a.id,actorKey(provider,'A'));
+ assert.equal(a.parentId,actorKey(provider,'root'));
+ const b=start({transcriptPath:'D:\\home\\.gemini\\antigravity\\brain\\B\\.system_generated\\logs\\transcript.jsonl',parent_conversation_id:'root'});
+ assert.equal(b.id,actorKey(provider,'B'));assert.equal(b.parentId,a.parentId);
+ assert.equal(start({conversationId:'explicit',sessionId:'wrapper',transcriptPath}).sessionId,'explicit');
+ for(const path of ['/tmp/logs/transcript.jsonl','/tmp/brain/../.system_generated/logs/transcript.jsonl','/tmp/brain/.system_generated/logs/transcript.jsonl']){
+  assert.equal(start({transcriptPath:path}),null);
+ }
+});
+
 
 test('anonymous tool boundaries are point-in-time activities without invented call identities',()=>{
  const before=adapt('qoder',{hook_event_name:'PreToolUse',session_id:'s',tool_name:'Read'});
