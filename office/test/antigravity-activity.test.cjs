@@ -22,7 +22,7 @@ function fixture(t) {
   const monitor = createAdditionalSessionMonitor({homeDir, env:{}, now, store:{cursor(){},commit(...args){writes.push(args);return true;}},
     onEvent(event){events.push(event);return live.ingest(event);}});
   t.after(()=>{monitor.stop();for(const db of handles.values())db.close();fs.rmSync(homeDir,{recursive:true,force:true});});
-  function record(name, id, status, {time=clock, input=time, steps=1, parent='', killed=0, pending=0}={}) {
+  function record(name, id, status, {time=clock, input=time, steps=1, parent='', killed=0, pending=0, source=''}={}) {
     if (!handles.has(name)) {
       fs.mkdirSync(root(name), {recursive:true});
       const db = new DatabaseSync(path.join(root(name),'conversation_summaries.db'));
@@ -34,7 +34,7 @@ function fixture(t) {
       handles.set(name,db);
     }
     handles.get(name).prepare('INSERT OR REPLACE INTO conversation_summaries VALUES(?,?,?,?,?,?,?,?,?,?,?)')
-      .run(id,'CASCADE_RUN_STATUS_'+status,stamp(time),stamp(input),steps,parent,pending,killed,'PRIVATE_TITLE','PRIVATE_PREVIEW','');
+      .run(id,'CASCADE_RUN_STATUS_'+status,stamp(time),stamp(input),steps,parent,pending,killed,'PRIVATE_TITLE','PRIVATE_PREVIEW',source);
   }
   function step(name,id,index,tool,args={}){
     const folder=path.join(root(name),'brain',id,'.system_generated','logs');
@@ -70,7 +70,7 @@ test('an already running Antigravity conversation reaches Jarvis without hooks a
   assert.deepEqual(f.writes,[]);
 });
 
-test('the latest mirror wins even when the CLI still reports RUNNING, with no historical replay or duplicate events',t=>{
+test('the latest native state wins without historical replay or duplicate events',t=>{
   const f=fixture(t),input=f.now()-9000;
   f.record(provider,'mirror','RUNNING',{time:input,input});
   f.record(desktop,'mirror','IDLE',{input,steps:2});
@@ -146,4 +146,37 @@ test('missing, unsafe and broken databases leave healthy sources available, and 
   assert.equal(f.scan().mains.length,1);
   assert.equal(status().files,1);assert.equal(status().available,true);
   assert.equal(f.monitor.status().providers.includes(provider),false);
+});
+
+test('desktop CLI index stays IDLE during real running work, even one step ahead and in the next poll',t=>{
+  const f=fixture(t),input=f.now()-330000;
+  const mirror=steps=>f.record(desktop,'cli','IDLE',{input,steps,source:'CORTEX_TRAJECTORY_SOURCE_CLI'});
+  const working=steps=>f.record(provider,'cli','RUNNING',{input,steps,pending:1});
+  working(146);f.tick(307);mirror(146);
+  assert.equal(f.scan().mains.length,1,'the CLI still owns its turn at startup');
+  f.tick(39000);working(148);f.tick(151);mirror(148);
+  assert.equal(f.scan().mains.length,1);
+  f.tick(25000);mirror(149);
+  assert.equal(f.scan().mains.length,1,'a step in the desktop index is not a completion');
+  f.tick(21000);working(150);const lastChange=f.now();
+  assert.equal(f.scan().mains.length,1);
+  f.tick(118);mirror(150);assert.equal(f.scan().mains.length,1);
+  f.tick(33000);f.record(provider,'cli','IDLE',{input,time:lastChange,steps:150});
+  assert.equal(f.scan().mains.length,0,'the CLI can change status without changing the timestamp');
+  assert.deepEqual(f.events.map(e=>e.event),['turn-start','activity','activity','turn-end']);
+});
+
+test('an idle index seen on its own does not bury an active CLI row that arrives later',t=>{
+  const f=fixture(t),input=f.now()-8000;
+  f.record(desktop,'cli','IDLE',{input,steps:4,source:'CORTEX_TRAJECTORY_SOURCE_CLI'});
+  assert.equal(f.scan().mains.length,0);
+  f.record(provider,'cli','RUNNING',{input,time:f.now()-300,steps:4,pending:1});
+  assert.equal(f.scan().mains.length,1);
+  f.tick();f.record(desktop,'cli','IDLE',{input,steps:5,source:'CORTEX_TRAJECTORY_SOURCE_CLI'});
+  const source=path.join(f.root(provider),'conversation_summaries.db');
+  fs.renameSync(source,source+'.offline');
+  try {assert.equal(f.scan().mains.length,1,'missing owner is not a confirmed stop');}
+  finally {fs.renameSync(source+'.offline',source);}
+  assert.equal(f.scan().mains.length,1);
+  assert.equal(f.events.length,1);
 });

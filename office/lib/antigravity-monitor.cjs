@@ -103,14 +103,19 @@ function createAntigravityMonitor({ homeDir, now, onEvent, rejectLinks }) {
           if (!killed && !idle && !['CASCADE_RUN_STATUS_RUNNING','CASCADE_RUN_STATUS_BUSY','CASCADE_RUN_STATUS_CANCELING'].includes(status)) continue;
           const pending = idle && r.not_fully_idle === 1;
           const ended = killed || (idle && !pending);
+          // The desktop search index labels CLI copies IDLE throughout a
+          // running turn. Its write may be later, even a step ahead. Never
+          // let that placeholder close a turn or fence off its next update,
+          // including when the CLI database is missing for one scan.
+          const cliIndex = source.name === 'antigravity' && r.source === 'CORTEX_TRAJECTORY_SOURCE_CLI';
+          if (cliIndex && idle && !killed && !pending) continue;
           const parent = validId(r.parent_conversation_id) && r.parent_conversation_id !== id ? r.parent_conversation_id : '';
           const input = Math.max(0, timestamp(r.last_user_input_time) || 0);
           const client = r.source === 'CORTEX_TRAJECTORY_SOURCE_CLI' || source.name === provider
             ? 'cli' : source.name === 'antigravity' ? 'desktop' : 'acp';
           const steps = Number.isSafeInteger(r.step_count) ? r.step_count : 0;
           const old = latest.get(id);
-          // Desktop and CLI can mirror one conversation asynchronously.
-          // Prefer a terminal over a running record on an exact tie.
+          // Among real lifecycle records, prefer a terminal on an exact tie.
           if (old && (old.at > at || old.at === at && (old.steps > steps || old.steps === steps && old.ended))) continue;
           latest.set(id, {id, at, input, parent:parent || old?.parent || '', steps, killed, pending, ended, status, client, dir:source.dir});
         }

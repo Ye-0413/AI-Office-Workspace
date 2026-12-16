@@ -158,8 +158,11 @@ fresh log evidence to repair a missing hook stream.
 across Desktop, CLI and ACP. Each scan checks local summary databases under
 `~/.gemini/{antigravity,antigravity-cli,antigravity-acp}`. The observer reads
 only state columns for up to 96 recent conversations per database and reuses
-unchanged results. For duplicate IDs the latest valid timestamp wins, with
-step count and terminal state breaking ties. At startup a running summary
+unchanged results. The Desktop index can mark a CLI session idle throughout
+its run, even while the CLI is advancing. That placeholder is excluded from
+lifecycle decisions. A real CLI stop is honored even when the timestamp and
+step count stay the same. Among valid records the latest timestamp wins,
+with step count and terminal state breaking ties. At startup a running summary
 must be fresh within three minutes. An idle snapshot cannot create an actor.
 Only a recorded parent ID links a helper. Silence never signals completion.
 

@@ -88,9 +88,15 @@ app.whenReady().then(async () => {
     && document.querySelector('#j-stage .j-body').dataset.kind==='think'
     && Number(getComputedStyle(document.querySelector('#j-stage .j-body')).opacity)>.5
     && document.querySelector('#j-stage .j-name').textContent.includes('Antigravity')`);
-  // The desktop mirror advances while the CLI copy remains RUNNING.
+  // The desktop index can advance while the owner is still running.
   for (const id of [child, main])
     desktop.run(id, id === child ? main : '', 'CASCADE_RUN_STATUS_IDLE', timestamp(), started, 2, 0, 0, 'CORTEX_TRAJECTORY_SOURCE_CLI');
+  scan();
+  assert.equal(live.snapshot().filter(s => s.status === 'active').length, 2, 'the desktop index must not stop CLI agents');
+  await new Promise(resolve => setTimeout(resolve, 350));
+  await rendered(`layers.length===2 && layers[0]==="antigravity-cli:${main}" && layers[1]==="antigravity-cli:${child}"`);
+  // The owner can end a turn without advancing last_modified_time or step_count.
+  databases[0].exec("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_IDLE', not_fully_idle=0");
   scan();
   await rendered(idle);
   assert.deepEqual(errors, []);
