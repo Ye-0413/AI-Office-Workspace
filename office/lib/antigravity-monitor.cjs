@@ -124,9 +124,8 @@ function createAntigravityMonitor({ homeDir, now, onEvent, rejectLinks }) {
       }
     }
     Object.assign(status, { available: files > 0, files, error: files ? '' : error });
-    // Retain an open identity through a loss of signal so a later explicit
-    // stop still settles it. Only a new source timestamp counts as progress.
-    for (const [id, row] of seen) if (row.ended && clock - row.at > freshMs) seen.delete(id);
+    // Keep the last observed step even between turns. The bounded cache
+    // lets us distinguish a replayed step from genuinely resumed work.
     if (typeof onEvent !== 'function') return;
     for (const row of latest.values()) {
       const {id, at, input, parent, steps, ended, killed} = row;
@@ -152,7 +151,8 @@ function createAntigravityMonitor({ homeDir, now, onEvent, rejectLinks }) {
         ...(parent ? {parentId:actorKey(provider,parent)} : {}), at, event, activity:kind,
         ...(toolName ? {toolName} : {}), title:'Antigravity',
         summary: killed ? '本轮已中断' : ended ? '观察到本轮结束' : toolName ? '观察到工具调用' : '观察到新任务活动',
-        evidence:{source:'antigravity-db', client:row.client, rawEvent:row.status, confidence:'native-session-derived'},
+        evidence:{source:'antigravity-db', client:row.client, stepCount:steps,
+          rawEvent:row.status, confidence:'native-session-derived'},
         ...(input > 0 && input <= at ? {turnStartedAt:input} : {})
       };
       try { onEvent(observation); } catch { status.error = 'EVENT_RECEIVER'; }

@@ -152,7 +152,15 @@ function createSessionStore({ now = Date.now, staleMs = 120000, maxSessions = 10
       const summary = event.evidence?.source === 'antigravity-db';
       if (summary && at < s.hookAt) return 'older-than-hook';
       if (s.settlementBoundary && !s.turnOpen) {
-        if (summary && (terminal.has(event.event) || (event.turnStartedAt || at) <= s.settlementBoundary.at)) return 'settled-antigravity-turn';
+        // The CLI can resume with a new native step while last_user_input_time
+        // still belongs to the previous turn. Only a later, advancing owner
+        // record can supersede database idle, never a hook stop or a kill.
+        const resumed = summary && event.event === 'turn-start' && s.settlementBoundary.event === 'turn-end'
+          && s.evidence?.source === 'antigravity-db' && s.evidence.client === event.evidence.client
+          && s.evidence.rawEvent === 'CASCADE_RUN_STATUS_IDLE'
+          && ['CASCADE_RUN_STATUS_RUNNING','CASCADE_RUN_STATUS_BUSY'].includes(event.evidence.rawEvent)
+          && event.evidence.stepCount > s.evidence.stepCount && at > s.settlementBoundary.at;
+        if (summary && (terminal.has(event.event) || !resumed && (event.turnStartedAt || at) <= s.settlementBoundary.at)) return 'settled-antigravity-turn';
         if (isHook(event) && event.event === 'activity' && (!event.turnId || event.turnId === s.turnId)) return 'late-antigravity-result';
       }
     }

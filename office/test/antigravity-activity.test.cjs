@@ -180,3 +180,25 @@ test('an idle index seen on its own does not bury an active CLI row that arrives
   assert.equal(f.scan().mains.length,1);
   assert.equal(f.events.length,1);
 });
+
+test('a CLI may resume on a new step before it updates its last user input timestamp', t=>{
+  const f=fixture(t), input=f.now()-330000, stamp=f.now();
+  f.record(provider,'resume','RUNNING',{input,steps:150,pending:1});
+  assert.equal(f.scan().mains.length,1);
+  f.tick(32000);
+  f.record(provider,'resume','IDLE',{input,steps:150,time:stamp});
+  assert.equal(f.scan().mains.length,0);
+  f.tick(200000);f.scan();
+  f.record(provider,'resume','RUNNING',{input,steps:150,pending:1});
+  assert.equal(f.scan().mains.length,0,'same step is not evidence of resumed work');
+  f.tick(1000);f.record(provider,'resume','RUNNING',{input,steps:151,pending:1});
+  assert.equal(f.scan().mains.length,1,'a new native step can resume work on the same input');
+  f.record(provider,'resume','IDLE',{input,steps:151});
+  assert.equal(f.scan().mains.length,0);
+  f.tick();f.record(provider,'resume','RUNNING',{input,steps:152,pending:1});
+  assert.equal(f.scan().mains.length,1);
+  f.tick();f.record(provider,'resume','IDLE',{input,steps:152,killed:1});
+  assert.equal(f.scan().mains.length,0);
+  f.tick();f.record(provider,'resume','RUNNING',{input,steps:153,pending:1});
+  assert.equal(f.scan().mains.length,0,'a killed task needs a fresh user boundary');
+});
